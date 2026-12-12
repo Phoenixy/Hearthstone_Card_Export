@@ -42,6 +42,7 @@ namespace HearthstoneHungary.Core
             ["LossTint"] = "#1FD0473E",
             ["RowBorder"] = "#40808696",
             ["TileBackground"] = "#0A427FED",
+            ["RowHover"] = "#14427FED",
             ["ScrollThumb"] = "#80808696",
         };
 
@@ -67,6 +68,7 @@ namespace HearthstoneHungary.Core
             ["LossTint"] = "#2EE9695F",
             ["RowBorder"] = "#FF333333",
             ["TileBackground"] = "#FF202020",
+            ["RowHover"] = "#FF262626",
             ["ScrollThumb"] = "#FF5C5C5C",
         };
 

@@ -1,14 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 
 namespace HearthstoneHungary.Core
 {
-    /// <summary>Egy sor a Statisztika fül tábláiban: egy pakli vagy egy ellenfél kaszt mérlege; Battlegroundsban egy hős vagy egy helyezés.</summary>
-    public sealed class StatsRow
+    /// <summary>
+    /// Egy sor a Statisztika fül tábláiban: egy pakli, egy ellenfél kaszt vagy egy hónap mérlege; Battlegroundsban egy hős vagy egy helyezés.
+    /// A sor lenyitható, ha van bontása (<see cref="Children"/>): a pakli alatt az ellenfél kasztok, az ellenfél és a hónap alatt a paklik.
+    /// </summary>
+    public sealed class StatsRow : INotifyPropertyChanged
     {
+        private bool _expanded;
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        /// <summary>A sor azonosítója: ez alapján marad lenyitva a tábla frissítése után is.</summary>
+        public string Key { get; set; }
+
         public string Name { get; set; }
 
         /// <summary>Második, halvány sor (pl. kaszt és formátum); üres is lehet.</summary>
@@ -16,8 +27,35 @@ namespace HearthstoneHungary.Core
 
         public Visibility SubVisibility => string.IsNullOrEmpty(Sub) ? Visibility.Collapsed : Visibility.Visible;
 
-        /// <summary>A kaszt színe (pötty a név előtt).</summary>
+        /// <summary>A kaszt színe (pötty a név előtt); null, ha a sornak nincs pöttye (hónap).</summary>
         public Brush Dot { get; set; }
+
+        public Visibility DotVisibility => Dot == null ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>A sor bontása (kattintásra nyílik le); null vagy üres, ha nincs.</summary>
+        public List<StatsRow> Children { get; set; }
+
+        public bool Expandable => Children != null && Children.Count > 0;
+
+        public bool Expanded
+        {
+            get => _expanded;
+            set
+            {
+                if (_expanded == value)
+                    return;
+                _expanded = value;
+                foreach (var name in new[] { nameof(Expanded), nameof(ChildrenVisibility), nameof(ChevronAngle) })
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+            }
+        }
+
+        public Visibility ChildrenVisibility => Expandable && _expanded ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>A kis nyíl a név után: jobbra mutat, lenyitva lefelé.</summary>
+        public Visibility ChevronVisibility => Expandable ? Visibility.Visible : Visibility.Collapsed;
+
+        public double ChevronAngle => _expanded ? 90 : 0;
 
         public int Games { get; set; }
 
@@ -104,8 +142,10 @@ namespace HearthstoneHungary.Core
         public string RateLabel = "NYERÉSI ARÁNY";
         public string FirstTab = "Paklik";
         public string SecondTab = "Ellenfelek";
+        public string ChartTab = "Rang";
         public string FirstHeader = "PAKLI";
         public string SecondHeader = "ELLENFÉL";
+        public string MonthsHeader = "HÓNAP";
         public string Col2Header = "GY";
         public string Col3Header = "V";
         public string RateHeader = "ARÁNY";
@@ -128,6 +168,12 @@ namespace HearthstoneHungary.Core
         public List<StatsRow> Decks = new List<StatsRow>();
         public List<StatsRow> Opponents = new List<StatsRow>();
         public List<MatchRow> Matches = new List<MatchRow>();
+
+        /// <summary>Havi összesítés, a legújabb hónap elöl (a fejléce az első tábláé).</summary>
+        public List<StatsRow> Months = new List<StatsRow>();
+
+        /// <summary>A rang (Battlegroundsban a rating) alakulása; null, ha a szűrt meccsek között nincs hozzá adat.</summary>
+        public ChartData Chart;
     }
 
     /// <summary>A rögzített meccsek összesítése a Statisztika fülhöz: szűrés (mód, időszak), paklik, ellenfelek, legutóbbi meccsek.</summary>
@@ -135,6 +181,22 @@ namespace HearthstoneHungary.Core
     {
         /// <summary>A szűrő első eleme: minden Ranked, Casual és aréna meccs együtt (a Battlegrounds külön nézet).</summary>
         public const string AllModes = "Hearthstone és Aréna";
+
+        /// <summary>Elválasztó a módok listájában a Battlegrounds módok előtt (nem választható, a legördülő listában vonalként látszik).</summary>
+        public const string ModeSeparator = "—";
+
+        /// <summary>A diagram vonalainak színe formátumonként; a Battlegrounds rating az elsőt kapja.</summary>
+        private static readonly Dictionary<string, Brush> FormatBrushes = new Dictionary<string, Brush>
+        {
+            ["FT_STANDARD"] = Frozen("#427FED"), ["FT_WILD"] = Frozen("#E8912D"), ["FT_CLASSIC"] = Frozen("#9B6BD3"), ["FT_TWIST"] = Frozen("#2E9E4F"),
+        };
+
+        private static readonly string[] FormatOrder = { "FT_STANDARD", "FT_WILD", "FT_CLASSIC", "FT_TWIST" };
+
+        private static readonly System.Globalization.CultureInfo Hungarian = System.Globalization.CultureInfo.GetCultureInfo("hu-HU");
+
+        /// <summary>Ennyi segédvonal fér el a diagramon a feliratával.</summary>
+        private const int MaxTicks = 7;
 
         /// <summary>A helyezések színei a zöldtől (1.) a pirosig (8.), mint a weboldal Battlegrounds statisztikájában.</summary>
         private static readonly Brush[] PlaceBrushes =
@@ -158,17 +220,24 @@ namespace HearthstoneHungary.Core
         private static readonly Brush UnknownBrush = Frozen("#808696");
 
         /// <summary>
-        /// A módok a szűrőhöz: elöl a „Hearthstone és Aréna” (ha van nem Battlegrounds meccs), utána a játszott módok (a legtöbbet játszott elöl).
+        /// A módok a szűrőhöz: elöl a „Hearthstone és Aréna” (ha van nem Battlegrounds meccs), utána a játszott módok (a legtöbbet játszott elöl),
+        /// a lista alján elválasztva a Battlegrounds és a Battlegrounds Duos.
         /// A Battlegrounds külön nézet (ott helyezés van, nem győzelem és vereség), ezért az összesítésben nincs benne.
         /// </summary>
         public static List<string> Modes(IEnumerable<GameRecord> games)
         {
             var list = games.ToList();
             var modes = new List<string>();
-            if (list.Any(g => !GameInfo.IsBattlegrounds(g.GameType)))
+            var other = list.Where(g => !GameInfo.IsBattlegrounds(g.GameType)).ToList();
+            if (other.Count > 0)
                 modes.Add(AllModes);
-            modes.AddRange(list.GroupBy(g => GameInfo.ModeName(g.GameType, g.FormatType))
+            modes.AddRange(other.GroupBy(g => GameInfo.ModeName(g.GameType, g.FormatType))
                 .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.CurrentCulture).Select(g => g.Key));
+            var battlegrounds = new[] { GameInfo.BattlegroundsName, GameInfo.DuosName }
+                .Where(name => list.Any(g => GameInfo.IsBattlegrounds(g.GameType) && GameInfo.ModeName(g.GameType, g.FormatType) == name)).ToList();
+            if (modes.Count > 0 && battlegrounds.Count > 0)
+                modes.Add(ModeSeparator);
+            modes.AddRange(battlegrounds);
             return modes;
         }
 
@@ -247,19 +316,30 @@ namespace HearthstoneHungary.Core
                 });
 
             // Paklik: a játékbeli pakli azonosítója szerint (így átnevezés és lapcsere után is egy sor marad); az aréna futamok kasztonként.
-            summary.Decks = games.GroupBy(DeckKey).Select(g =>
-            {
-                var latest = g.First();
-                var playerClass = GameInfo.HeroClass(latest.PlayerHero);
-                var arena = GameInfo.IsArena(latest.GameType);
-                var name = arena ? ClassName(playerClass) : string.IsNullOrEmpty(latest.DeckName) ? "Ismeretlen pakli" : latest.DeckName;
-                var sub = arena ? GameInfo.ModeName(latest.GameType, latest.FormatType) : ClassName(playerClass) + FormatSuffix(latest.FormatType);
-                return Row(name, sub, playerClass, g);
-            }).OrderByDescending(r => r.Games).ThenBy(r => r.Name, StringComparer.CurrentCulture).ToList();
+            // Egy pakli lenyitva: ellenfél kasztonként a mérlege.
+            summary.Decks = DeckRows(games, false);
+            foreach (var row in summary.Decks)
+                row.Key = "deck|" + row.Key;
 
-            summary.Opponents = games.GroupBy(g => GameInfo.HeroClass(g.OpponentHero))
-                .Select(g => Row(ClassName(g.Key), null, g.Key, g))
-                .OrderByDescending(r => r.Games).ThenBy(r => r.Name, StringComparer.CurrentCulture).ToList();
+            // Egy ellenfél kaszt lenyitva: paklinként a mérleg ellene.
+            summary.Opponents = OpponentRows(games);
+            foreach (var row in summary.Opponents)
+            {
+                row.Children = DeckRows(games.Where(g => GameInfo.HeroClass(g.OpponentHero) == row.Key), true);
+                row.Key = "opponent|" + row.Key;
+            }
+
+            // Hónapok: a rangsorolt szezon is egy naptári hónap, ezért a sor alatt az abban a hónapban elért legjobb rang áll; lenyitva a hónap paklijai.
+            summary.Months = games.GroupBy(MonthOf).OrderByDescending(g => g.Key).Select(g =>
+            {
+                var row = Row(MonthName(g.Key), BestRankText(g), null, g);
+                row.Dot = null;
+                row.Key = "month|" + g.Key.ToString("yyyy-MM");
+                row.Children = DeckRows(g, true);
+                return row;
+            }).ToList();
+
+            summary.Chart = RankChart(games);
 
             summary.Matches = games.Take(MaxMatches).Select(g =>
             {
@@ -308,6 +388,7 @@ namespace HearthstoneHungary.Core
                 RateLabel = "TOP " + topLimit,
                 FirstTab = "Hősök",
                 SecondTab = "Helyezések",
+                ChartTab = "Rating",
                 FirstHeader = "HŐS",
                 SecondHeader = "HELYEZÉS",
                 Col2Header = "1.",
@@ -356,28 +437,20 @@ namespace HearthstoneHungary.Core
                 });
 
             // Hősök: egy hős minden megjelenése egy sor; a pötty az átlagos helyezés színe.
-            summary.Decks = games.GroupBy(g => heroes?.BaseId(g.PlayerHero) ?? g.PlayerHero ?? "").Select(g =>
+            summary.Decks = HeroRows(games, duos, heroes);
+
+            // Hónapok: alattuk a rating változása és a hónap csúcsa; lenyitva a hónap hősei.
+            summary.Months = games.GroupBy(MonthOf).OrderByDescending(g => g.Key).Select(g =>
             {
-                var list = g.ToList();
-                var latest = list[0];
-                var heroTop = list.Count(x => x.Placement <= topLimit);
-                var average = list.Average(x => x.Placement);
-                var parts = BarParts(heroTop, list.Count - heroTop);
-                return new StatsRow
-                {
-                    Name = heroes != null ? heroes.Name(latest.PlayerHero, latest.HeroName) : string.IsNullOrEmpty(latest.HeroName) ? "Ismeretlen hős" : latest.HeroName,
-                    Dot = PlaceBrush((int)Math.Round(average * (duos ? 2 : 1))),
-                    Games = list.Count,
-                    Col2 = list.Count(x => x.Placement == 1).ToString(),
-                    Col3 = AverageText(average),
-                    Col3Neutral = true,
-                    RateText = RateText(heroTop, list.Count - heroTop),
-                    RateKind = RateKind(heroTop, list.Count - heroTop),
-                    WinStar = parts.Item1,
-                    LossStar = parts.Item2,
-                    BarVisibility = Visibility.Visible,
-                };
-            }).OrderByDescending(r => r.Games).ThenBy(r => r.Name, StringComparer.CurrentCulture).ToList();
+                var row = PlacementRow(MonthName(g.Key), g.ToList(), duos);
+                row.Dot = null;
+                row.Sub = RatingText(g);
+                row.Key = "month|" + g.Key.ToString("yyyy-MM");
+                row.Children = HeroRows(g, duos, heroes);
+                return row;
+            }).ToList();
+
+            summary.Chart = RatingChart(games);
 
             // Helyezések: hány meccs végződött az egyes helyeken, és ez a meccsek hány százaléka.
             summary.Opponents = Enumerable.Range(1, places).Select(place =>
@@ -436,11 +509,258 @@ namespace HearthstoneHungary.Core
             return after.Length > 0 ? after : before;
         }
 
+        /// <summary>Paklik a meccsekből, a legtöbbet játszott elöl. A bontásban (<paramref name="child"/>) egysorosak, és nincs további bontásuk.</summary>
+        private static List<StatsRow> DeckRows(IEnumerable<GameRecord> games, bool child)
+        {
+            return games.GroupBy(DeckKey).Select(g =>
+            {
+                var latest = g.First();
+                var playerClass = GameInfo.HeroClass(latest.PlayerHero);
+                var arena = GameInfo.IsArena(latest.GameType);
+                var mode = GameInfo.ModeName(latest.GameType, latest.FormatType);
+                var deck = string.IsNullOrEmpty(latest.DeckName) ? "Ismeretlen pakli" : latest.DeckName;
+                var name = !arena ? deck : child ? mode + " · " + ClassName(playerClass) : ClassName(playerClass);
+                var sub = child ? null : arena ? mode : ClassName(playerClass) + FormatSuffix(latest.FormatType);
+                var row = Row(name, sub, playerClass, g);
+                row.Key = g.Key;
+                if (!child)
+                    row.Children = OpponentRows(g);
+                return row;
+            }).OrderByDescending(r => r.Games).ThenBy(r => r.Name, StringComparer.CurrentCulture).ToList();
+        }
+
+        /// <summary>Ellenfél kasztok a meccsekből, a leggyakoribb elöl; a sor kulcsa a kaszt.</summary>
+        private static List<StatsRow> OpponentRows(IEnumerable<GameRecord> games)
+        {
+            return games.GroupBy(g => GameInfo.HeroClass(g.OpponentHero)).Select(g =>
+            {
+                var row = Row(ClassName(g.Key), null, g.Key, g);
+                row.Key = g.Key;
+                return row;
+            }).OrderByDescending(r => r.Games).ThenBy(r => r.Name, StringComparer.CurrentCulture).ToList();
+        }
+
+        /// <summary>Battlegrounds hősök a meccsekből (egy hős minden megjelenése egy sor), a legtöbbet játszott elöl.</summary>
+        private static List<StatsRow> HeroRows(IEnumerable<GameRecord> games, bool duos, BgHeroes heroes)
+        {
+            return games.GroupBy(g => heroes?.BaseId(g.PlayerHero) ?? g.PlayerHero ?? "").Select(g =>
+            {
+                var list = g.ToList();
+                var latest = list[0];
+                var name = heroes != null ? heroes.Name(latest.PlayerHero, latest.HeroName) : string.IsNullOrEmpty(latest.HeroName) ? "Ismeretlen hős" : latest.HeroName;
+                return PlacementRow(name, list, duos);
+            }).OrderByDescending(r => r.Games).ThenBy(r => r.Name, StringComparer.CurrentCulture).ToList();
+        }
+
+        /// <summary>Battlegrounds sor: meccsek, első helyek, átlagos helyezés és a top 4 (Duosban top 2) aránya; a pötty az átlagos helyezés színe.</summary>
+        private static StatsRow PlacementRow(string name, List<GameRecord> games, bool duos)
+        {
+            var topLimit = duos ? 2 : 4;
+            var top = games.Count(g => g.Placement <= topLimit);
+            var average = games.Average(g => g.Placement);
+            var parts = BarParts(top, games.Count - top);
+            return new StatsRow
+            {
+                Name = name,
+                Dot = PlaceBrush((int)Math.Round(average * (duos ? 2 : 1))),
+                Games = games.Count,
+                Col2 = games.Count(g => g.Placement == 1).ToString(),
+                Col3 = AverageText(average),
+                Col3Neutral = true,
+                RateText = RateText(top, games.Count - top),
+                RateKind = RateKind(top, games.Count - top),
+                WinStar = parts.Item1,
+                LossStar = parts.Item2,
+                BarVisibility = Visibility.Visible,
+            };
+        }
+
+        /// <summary>A meccs hónapja (a gép helyi ideje szerint).</summary>
+        private static DateTime MonthOf(GameRecord g)
+        {
+            var local = g.StartedUtc.ToLocalTime();
+            return new DateTime(local.Year, local.Month, 1);
+        }
+
+        private static string MonthName(DateTime month) => month.ToString("yyyy. MMMM", Hungarian);
+
+        private static string When(GameRecord g) => g.StartedUtc.ToLocalTime().ToString("MM.dd. HH:mm");
+
+        private static string Day(GameRecord g) => g.StartedUtc.ToLocalTime().ToString("MM.dd.");
+
+        /// <summary>Érvényes rang (1 = Bronz 10 … 51 = Legenda), különben null.</summary>
+        private static int? ValidRank(int? rank) => rank >= 1 && rank <= 51 ? rank : null;
+
+        /// <summary>
+        /// A meccseken elért legjobb rang: "Legjobb rang: Arany 5"; ha több formátumban is volt rangsorolt meccs, formátumonként
+        /// ("Standard: Arany 5 · Wild: Ezüst 3"). Null, ha nincs rang adat.
+        /// </summary>
+        private static string BestRankText(IEnumerable<GameRecord> games)
+        {
+            var parts = new List<Tuple<string, string>>();
+            foreach (var format in games.Where(g => g.GameType == "GT_RANKED").GroupBy(g => g.FormatType ?? "").OrderBy(g => FormatIndex(g.Key)))
+            {
+                var best = 0;
+                int? legend = null;
+                foreach (var game in format)
+                {
+                    foreach (var value in new[] { Tuple.Create(game.RankBefore, game.LegendBefore), Tuple.Create(game.RankAfter, game.LegendAfter) })
+                    {
+                        var rank = ValidRank(value.Item1) ?? 0;
+                        var position = rank == 51 && value.Item2 > 0 ? value.Item2 : null;
+                        if (rank > best)
+                        {
+                            best = rank;
+                            legend = position;
+                        }
+                        else if (rank == best && position != null && (legend == null || position < legend))
+                        {
+                            legend = position;
+                        }
+                    }
+                }
+                if (best > 0)
+                    parts.Add(Tuple.Create(FormatName(format.Key), GameInfo.RankName(best, legend)));
+            }
+            if (parts.Count == 0)
+                return null;
+            return parts.Count == 1 ? "Legjobb rang: " + parts[0].Item2 : string.Join(" · ", parts.Select(p => p.Item1 + ": " + p.Item2));
+        }
+
+        /// <summary>A Battlegrounds rating a meccseken: a változás összesen és a legmagasabb érték ("Rating +360 · csúcs 6 600"); null, ha nincs adat.</summary>
+        private static string RatingText(IEnumerable<GameRecord> games)
+        {
+            var list = games.ToList();
+            var changes = list.Where(g => g.RatingBefore != null && g.RatingAfter != null).Select(g => g.RatingAfter.Value - g.RatingBefore.Value).ToList();
+            var values = list.Where(g => g.RatingAfter != null).Select(g => g.RatingAfter.Value)
+                .Concat(list.Where(g => g.RatingBefore != null).Select(g => g.RatingBefore.Value)).ToList();
+            if (values.Count == 0)
+                return null;
+            var peak = "csúcs " + NumberText(values.Max());
+            return changes.Count > 0 ? "Rating " + DeltaText(changes.Sum()) + " · " + peak : "Rating " + peak;
+        }
+
+        /// <summary>
+        /// A rang alakulása a rangsorolt meccseken, formátumonként egy vonal. Minden meccs egy lépés a vízszintes tengelyen (a meccs utáni ranggal),
+        /// a vonal a formátum első meccse előtti rangról indul. Null, ha egy meccsnél sincs rang.
+        /// </summary>
+        /// <param name="games">A szűrt meccsek, a legújabb elöl.</param>
+        private static ChartData RankChart(List<GameRecord> games)
+        {
+            var ranked = games.Where(g => g.GameType == "GT_RANKED" && (ValidRank(g.RankAfter) ?? ValidRank(g.RankBefore)) != null).Reverse().ToList();
+            if (ranked.Count == 0)
+                return null;
+            var data = new ChartData { Slots = ranked.Count + 1, Caption = ranked.Count + " rangsorolt meccs" };
+            var series = new Dictionary<string, ChartSeries>();
+            for (var i = 0; i < ranked.Count; i++)
+            {
+                var game = ranked[i];
+                var format = game.FormatType ?? "";
+                if (!series.TryGetValue(format, out var line))
+                {
+                    line = new ChartSeries { Name = FormatName(format), Brush = FormatBrushes.TryGetValue(format, out var brush) ? brush : UnknownBrush };
+                    series.Add(format, line);
+                    if (ValidRank(game.RankBefore) != null)
+                        line.Points.Add(new ChartPoint
+                        {
+                            Slot = i,
+                            Value = game.RankBefore.Value,
+                            Tip = When(game) + " · a meccs előtt: " + GameInfo.RankName(game.RankBefore, game.LegendBefore),
+                        });
+                }
+                line.Points.Add(new ChartPoint
+                {
+                    Slot = i + 1,
+                    Value = (ValidRank(game.RankAfter) ?? ValidRank(game.RankBefore)).Value,
+                    Tip = When(game) + " · " + GameInfo.ResultName(game.Result) + " · " + RankChange(game),
+                });
+            }
+            data.Series.AddRange(series.OrderBy(s => FormatIndex(s.Key)).Select(s => s.Value));
+            SetDayLabels(data, ranked);
+
+            var values = data.Series.SelectMany(s => s.Points).Select(p => p.Value).ToList();
+            data.Min = values.Min() - 1;
+            data.Max = values.Max() + 1;
+            // A segédvonalak a rangok lépcsőin állnak (minden rang, minden második, minden ötödik vagy a ligák alja), hogy olvasható maradjon.
+            foreach (var step in new[] { 1, 2, 5, 10 })
+            {
+                var ticks = Enumerable.Range(1, 51).Where(v => v >= data.Min && v <= data.Max && (v - 1) % step == 0).ToList();
+                if (ticks.Count > MaxTicks && step < 10)
+                    continue;
+                data.Ticks.AddRange(ticks.Select(v => new ChartTick { Value = v, Label = GameInfo.RankName(v, null) }));
+                break;
+            }
+            return data;
+        }
+
+        /// <summary>A Battlegrounds rating alakulása meccsről meccsre. Null, ha egy meccsnél sincs rating.</summary>
+        /// <param name="games">A szűrt Battlegrounds meccsek (egy mód), a legújabb elöl.</param>
+        private static ChartData RatingChart(List<GameRecord> games)
+        {
+            var rated = games.Where(g => g.RatingAfter != null || g.RatingBefore != null).Reverse().ToList();
+            if (rated.Count == 0)
+                return null;
+            var data = new ChartData { Slots = rated.Count + 1, Caption = rated.Count + " meccs" };
+            var line = new ChartSeries { Name = "Rating", Brush = FormatBrushes["FT_STANDARD"] };
+            data.Series.Add(line);
+            if (rated[0].RatingBefore != null)
+                line.Points.Add(new ChartPoint { Slot = 0, Value = rated[0].RatingBefore.Value, Tip = When(rated[0]) + " · a meccs előtt: " + NumberText(rated[0].RatingBefore.Value) });
+            for (var i = 0; i < rated.Count; i++)
+            {
+                var game = rated[i];
+                var after = game.RatingAfter ?? game.RatingBefore.Value;
+                var change = game.RatingBefore != null && game.RatingAfter != null
+                    ? $"{NumberText(game.RatingBefore.Value)} → {NumberText(after)} ({DeltaText(after - game.RatingBefore.Value)})"
+                    : NumberText(after);
+                line.Points.Add(new ChartPoint { Slot = i + 1, Value = after, Tip = $"{When(game)} · {game.Placement}. hely · {change}" });
+            }
+            SetDayLabels(data, rated);
+
+            var min = line.Points.Min(p => p.Value);
+            var max = line.Points.Max(p => p.Value);
+            var pad = Math.Max(10, (max - min) * 0.08);
+            data.Min = Math.Max(0, min - pad);
+            data.Max = max + pad;
+            // Kerek lépésköz (1, 2, 5 × 10 hatványa), hogy legfeljebb MaxTicks segédvonal legyen
+            var raw = (data.Max - data.Min) / (MaxTicks - 1);
+            var power = Math.Pow(10, Math.Floor(Math.Log10(raw)));
+            var step = new[] { 1.0, 2, 5, 10 }.Select(m => m * power).First(s => s >= raw);
+            for (var value = Math.Ceiling(data.Min / step) * step; value <= data.Max; value += step)
+                data.Ticks.Add(new ChartTick { Value = value, Label = NumberText((int)Math.Round(value)) });
+            return data;
+        }
+
+        /// <summary>A diagram vízszintes tengelyének két vége: az első és az utolsó meccs napja (ha ugyanaz a nap, csak egyszer).</summary>
+        private static void SetDayLabels(ChartData data, List<GameRecord> oldestFirst)
+        {
+            data.FromLabel = Day(oldestFirst[0]);
+            var last = Day(oldestFirst[oldestFirst.Count - 1]);
+            data.ToLabel = last == data.FromLabel ? null : last;
+        }
+
+        private static int FormatIndex(string formatType)
+        {
+            var index = Array.IndexOf(FormatOrder, formatType);
+            return index < 0 ? FormatOrder.Length : index;
+        }
+
+        private static string FormatName(string formatType)
+        {
+            switch (formatType)
+            {
+                case "FT_STANDARD": return "Standard";
+                case "FT_WILD": return "Wild";
+                case "FT_CLASSIC": return "Classic";
+                case "FT_TWIST": return "Twist";
+                default: return "Egyéb";
+            }
+        }
+
         private static Brush PlaceBrush(int place) => PlaceBrushes[Math.Min(PlaceBrushes.Length, Math.Max(1, place)) - 1];
 
-        private static string AverageText(double value) => value.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("hu-HU"));
+        private static string AverageText(double value) => value.ToString("0.0", Hungarian);
 
-        private static string NumberText(int value) => value.ToString("#,0", System.Globalization.CultureInfo.GetCultureInfo("hu-HU"));
+        private static string NumberText(int value) => value.ToString("#,0", Hungarian);
 
         private static string DeltaText(int value) => value > 0 ? "+" + value : value < 0 ? "−" + (-value) : "±0";
 
@@ -518,17 +838,7 @@ namespace HearthstoneHungary.Core
 
         private static string ClassName(string heroClass) => heroClass == "?" ? "Ismeretlen" : heroClass;
 
-        private static string FormatSuffix(string formatType)
-        {
-            switch (formatType)
-            {
-                case "FT_STANDARD": return " · Standard";
-                case "FT_WILD": return " · Wild";
-                case "FT_CLASSIC": return " · Classic";
-                case "FT_TWIST": return " · Twist";
-                default: return "";
-            }
-        }
+        private static string FormatSuffix(string formatType) => FormatIndex(formatType) < FormatOrder.Length ? " · " + FormatName(formatType) : "";
 
         private static Brush ClassBrush(string heroClass) =>
             heroClass != null && ClassBrushes.TryGetValue(heroClass, out var brush) ? brush : UnknownBrush;

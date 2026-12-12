@@ -59,6 +59,22 @@ namespace HearthstoneHungary.Core
                     Save(window, Path.Combine(directory, $"stats-matches-{theme}.png"));
                     window.ShowPreview(games, 2, 2, "Rangsorolt · Standard");
                     Save(window, Path.Combine(directory, $"stats-ranked-{theme}.png"));
+                    window.ShowPreview(games, 2, 0, null, 0);
+                    Save(window, Path.Combine(directory, $"stats-decks-open-{theme}.png"));
+                    window.ShowPreview(games, 2, 1, null, 1);
+                    Save(window, Path.Combine(directory, $"stats-opponents-open-{theme}.png"));
+                    window.ShowPreview(games, 2, 3);
+                    Save(window, Path.Combine(directory, $"stats-months-{theme}.png"));
+                    window.ShowPreview(games, 2, 3, "Rangsorolt · Standard", 0);
+                    Save(window, Path.Combine(directory, $"stats-months-open-{theme}.png"));
+                    window.ShowPreview(games, 2, 4);
+                    Save(window, Path.Combine(directory, $"stats-rank-all-{theme}.png"));
+                    window.ShowPreview(games, 2, 4, "Rangsorolt · Standard");
+                    Save(window, Path.Combine(directory, $"stats-rank-{theme}.png"));
+                    window.ShowPreview(games, 2, 3, GameInfo.BattlegroundsName, 0);
+                    Save(window, Path.Combine(directory, $"stats-bg-months-{theme}.png"));
+                    window.ShowPreview(games, 2, 4, GameInfo.BattlegroundsName);
+                    Save(window, Path.Combine(directory, $"stats-bg-rating-{theme}.png"));
                     window.ShowPreview(games, 2, 0, GameInfo.BattlegroundsName);
                     Save(window, Path.Combine(directory, $"stats-bg-heroes-{theme}.png"));
                     window.ShowPreview(games, 2, 1, GameInfo.BattlegroundsName);
@@ -75,6 +91,7 @@ namespace HearthstoneHungary.Core
                     Save(window, Path.Combine(directory, $"decks-{theme}.png"));
                     window.ShowPreview(games, 3, 0);
                     Save(window, Path.Combine(directory, $"settings-{theme}.png"));
+                    SaveModeList(window, games, Path.Combine(directory, $"stats-modes-{theme}.png"));
                 }
                 return 0;
             }
@@ -92,12 +109,32 @@ namespace HearthstoneHungary.Core
             }
         }
 
-        /// <summary>Az ablak tartalma PNG-be, kétszeres felbontásban (hogy a részletek is látsszanak).</summary>
-        private static void Save(Window window, string path)
+        /// <summary>A játékmódok lenyitott listája külön képre (a lista külön ablak, az ablak képén nem látszik). Ha nem sikerül, a többi kép attól még elkészül.</summary>
+        private static void SaveModeList(MainWindow window, List<GameRecord> games, string path)
+        {
+            try
+            {
+                window.ShowPreview(games, 2, 0);
+                var list = window.PreviewModeList(true);
+                if (list != null)
+                    Save(window, path, list);
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(path + ".txt", ex.ToString());
+            }
+            finally
+            {
+                window.PreviewModeList(false);
+            }
+        }
+
+        /// <summary>Az ablak tartalma (vagy a megadott eleme) PNG-be, kétszeres felbontásban (hogy a részletek is látsszanak).</summary>
+        private static void Save(Window window, string path, FrameworkElement element = null)
         {
             window.UpdateLayout();
             window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
-            var root = (FrameworkElement)window.Content;
+            var root = element ?? (FrameworkElement)window.Content;
             const int scale = 2;
             var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth) * scale, (int)Math.Ceiling(root.ActualHeight) * scale,
                 96 * scale, 96 * scale, PixelFormats.Pbgra32);

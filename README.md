@@ -32,7 +32,8 @@ létrejön a profilodban, a „Megnyitás a pakli készítőben” gombbal előb
 
 **Statisztika:** az alkalmazás a játék naplójából (Power.log) rögzíti a Ranked, Casual és aréna meccseid eredményét a paklival és
 a két kaszttal együtt, és feltölti a profilodba (kikapcsolható). A Statisztika fülön játékmódra és időszakra szűrve látod a nyerési
-arányodat, paklinként és ellenfél kasztonként táblázatban a mérleget, és a legutóbbi meccseket.
+arányodat, paklinként és ellenfél kasztonként táblázatban a mérleget (egy sorra kattintva a pakli bontását ellenfelenként, illetve
+fordítva), a legutóbbi meccseket, havi összesítést az elért legjobb ranggal, és diagramon a rangod alakulását.
 
 **Battlegrounds:** a Battlegrounds és a Battlegrounds Duos meccseidnél a hőst, a helyezést és a rating változását rögzíti. A Statisztika
 fülön a Battlegrounds módot választva az első helyeidet, az átlagos helyezésedet, a top 4 arányodat, hősönként a mérleget és a helyezések

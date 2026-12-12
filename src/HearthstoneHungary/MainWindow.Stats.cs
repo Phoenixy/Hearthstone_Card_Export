@@ -3,19 +3,25 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
 using HearthstoneHungary.Core;
 
 namespace HearthstoneHungary
 {
     /// <summary>
-    /// A Statisztika fül: szűrők (mód, időszak), összesítés, majd a paklik, az ellenfelek és a meccsek táblázata.
-    /// Battlegrounds módban ugyanez a felület a helyezéseket mutatja: első helyek, átlagos helyezés, top 4 arány; hősök, helyezések, meccsek.
+    /// A Statisztika fül: szűrők (mód, időszak), összesítés, majd a paklik, az ellenfelek, a meccsek és a hónapok táblázata, végül a rang diagramja.
+    /// A paklik, az ellenfelek és a hónapok sorai kattintásra lenyílnak (pakli alatt az ellenfél kasztok, ellenfél és hónap alatt a paklik).
+    /// Battlegrounds módban ugyanez a felület a helyezéseket mutatja: első helyek, átlagos helyezés, top 4 arány; hősök, helyezések, meccsek, hónapok, rating.
     /// </summary>
     public partial class MainWindow
     {
         private bool _fillingStats;
         private string _statsSignature;
         private List<GameRecord> _previewGames;
+
+        /// <summary>A lenyitott sorok kulcsai (StatsRow.Key): a táblák frissítése után is nyitva maradnak.</summary>
+        private readonly HashSet<string> _expandedRows = new HashSet<string>();
 
         private void InitStatsUi()
         {
@@ -27,15 +33,43 @@ namespace HearthstoneHungary
 
         private void StatsFilter_Changed(object sender, SelectionChangedEventArgs e)
         {
-            if (!_fillingStats && !_initializing)
-                RefreshStatsUi();
+            if (_fillingStats || _initializing)
+                return;
+            // A módok közti elválasztó nem választható: billentyűvel vagy görgővel ráérve a következő (visszafelé az előző) módra lépünk.
+            if (ReferenceEquals(sender, StatsModeCombo) && StatsModeCombo.SelectedItem as string == GameStats.ModeSeparator)
+            {
+                var index = StatsModeCombo.SelectedIndex;
+                var previous = e.RemovedItems.Count > 0 ? StatsModeCombo.Items.IndexOf(e.RemovedItems[0]) : -1;
+                var next = previous > index ? index - 1 : index + 1;
+                StatsModeCombo.SelectedIndex = next >= 0 && next < StatsModeCombo.Items.Count ? next : previous;
+                return;
+            }
+            RefreshStatsUi();
         }
 
         private void StatsTab_Checked(object sender, RoutedEventArgs e)
         {
             // Az InitializeComponent közben is lefut, amikor a többi elem még nem létezik.
-            if (!_initializing && StatsMatchesView != null)
+            if (!_initializing && !_fillingStats && StatsChart != null)
                 RefreshStatsUi();
+        }
+
+        /// <summary>Kattintás egy pakli, ellenfél vagy hónap sorára: a bontása lenyílik vagy becsukódik.</summary>
+        private void StatsRow_Click(object sender, MouseButtonEventArgs e)
+        {
+            var element = sender as FrameworkElement;
+            if (!(element?.DataContext is StatsRow row) || !row.Expandable)
+                return;
+            row.Expanded = !row.Expanded;
+            if (!row.Expanded)
+            {
+                _expandedRows.Remove(row.Key);
+                return;
+            }
+            _expandedRows.Add(row.Key);
+            // A lenyitott sor a bontásával együtt látszódjon (a lista alján lévő sornál odagörgetünk).
+            if (element.Parent is FrameworkElement whole)
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(whole.BringIntoView));
         }
 
         private void RefreshStatsUi()
@@ -72,7 +106,9 @@ namespace HearthstoneHungary
                 mode = StatsModeCombo.SelectedItem as string;
             }
             var period = Math.Max(0, StatsPeriodCombo.SelectedIndex);
-            var view = StatsMatchesTab.IsChecked == true ? 2 : StatsOpponentsTab.IsChecked == true ? 1 : 0;
+            // 0: paklik (hősök), 1: ellenfelek (helyezések), 2: meccsek, 3: hónapok, 4: a rang (rating) diagramja
+            var view = StatsChartTab.IsChecked == true ? 4 : StatsMonthsTab.IsChecked == true ? 3
+                : StatsMatchesTab.IsChecked == true ? 2 : StatsOpponentsTab.IsChecked == true ? 1 : 0;
 
             // Ha semmi nem változott, a táblázatokhoz nem nyúlunk (különben minden állapotfrissítésnél visszaugrana a görgetés).
             var battlegrounds = GameStats.IsBattlegroundsMode(mode);
@@ -88,13 +124,29 @@ namespace HearthstoneHungary
             var heroes = _app.Games.Heroes;
             var newest = games[0];
 
-            var signature = $"{games.Count}|{newest.Uid}|{newest.RankAfter}|{newest.RatingAfter}|{mode}|{period}|{view}|{DateTime.Now:yyyyMMdd}"
+            string Signature(int shown) => $"{games.Count}|{newest.Uid}|{newest.RankAfter}|{newest.RatingAfter}|{mode}|{period}|{shown}|{DateTime.Now:yyyyMMdd}"
                 + $"|{rank?.Rank}|{rank?.Legend}|{rank?.Best}|{rating}|{heroes.Version}";
-            if (signature == _statsSignature)
+            if (Signature(view) == _statsSignature)
                 return;
-            _statsSignature = signature;
 
             var stats = battlegrounds ? GameStats.ComputeBattlegrounds(filtered, duos, heroes, rating) : GameStats.Compute(filtered, rank);
+
+            // A diagram füle csak akkor látszik, ha van mit rajzolni; ha épp az volt kiválasztva, az első fülre váltunk.
+            StatsChartTab.Content = stats.ChartTab;
+            StatsChartTab.Visibility = stats.Chart != null ? Visibility.Visible : Visibility.Collapsed;
+            if (view == 4 && stats.Chart == null)
+            {
+                _fillingStats = true;
+                StatsDecksTab.IsChecked = true;
+                _fillingStats = false;
+                view = 0;
+            }
+            _statsSignature = Signature(view);
+            foreach (var row in stats.Decks.Concat(stats.Opponents).Concat(stats.Months))
+            {
+                if (row.Key != null && _expandedRows.Contains(row.Key))
+                    row.Expanded = true;
+            }
             StatGamesText.Text = stats.Games.ToString();
             StatWinsText.Text = stats.WinsText;
             StatLossesText.Text = stats.LossesText;
@@ -123,33 +175,51 @@ namespace HearthstoneHungary
             StatsChips.ItemsSource = stats.Chips;
             StatsChips.Visibility = stats.Chips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            StatsTableView.Visibility = view == 2 ? Visibility.Collapsed : Visibility.Visible;
+            var table = view == 0 || view == 1 || view == 3;
+            StatsTableView.Visibility = table ? Visibility.Visible : Visibility.Collapsed;
             StatsMatchesView.Visibility = view == 2 ? Visibility.Visible : Visibility.Collapsed;
+            StatsChart.Visibility = view == 4 ? Visibility.Visible : Visibility.Collapsed;
             StatsDecksTab.Content = stats.FirstTab;
             StatsOpponentsTab.Content = stats.SecondTab;
-            StatsNameHeader.Text = view == 1 ? stats.SecondHeader : stats.FirstHeader;
+            StatsNameHeader.Text = view == 3 ? stats.MonthsHeader : view == 1 ? stats.SecondHeader : stats.FirstHeader;
             StatsCol2Header.Text = view == 1 ? stats.SecondCol2Header : stats.Col2Header;
             StatsCol3Header.Text = view == 1 ? stats.SecondCol3Header : stats.Col3Header;
             StatsRateHeader.Text = view == 1 ? stats.SecondRateHeader : stats.RateHeader;
-            StatsRows.ItemsSource = view == 1 ? stats.Opponents : stats.Decks;
+            StatsRows.ItemsSource = view == 3 ? stats.Months : view == 1 ? stats.Opponents : stats.Decks;
             StatsMatches.ItemsSource = stats.Matches;
+            StatsChart.Data = stats.Chart;
             StatsRowsScroll.ScrollToTop();
             StatsMatchesView.ScrollToTop();
             StatsNoRowsText.Visibility = stats.Games == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>Előnézet (lásd PreviewRenderer): minta meccsek, a megadott fül, a Statisztika belső füle (0 paklik, 1 ellenfelek, 2 meccsek) és a játékmód (null: az első).</summary>
-        internal void ShowPreview(List<GameRecord> games, int tab, int statsView, string mode = null)
+        /// <summary>Előnézet: a játékmódok listájának lenyitása (a lista tartalmát adja vissza, hogy képre kerülhessen) vagy becsukása.</summary>
+        internal FrameworkElement PreviewModeList(bool open)
+        {
+            StatsModeCombo.IsDropDownOpen = open;
+            return open ? (StatsModeCombo.Template.FindName("PART_Popup", StatsModeCombo) as System.Windows.Controls.Primitives.Popup)?.Child as FrameworkElement : null;
+        }
+
+        /// <summary>
+        /// Előnézet (lásd PreviewRenderer): minta meccsek, a megadott fül, a Statisztika belső füle (0 paklik, 1 ellenfelek, 2 meccsek, 3 hónapok,
+        /// 4 diagram) és a játékmód (null: az első). A <paramref name="expandRow"/> sorszámú sor lenyitva látszik; a diagramon egy pont kiemelve.
+        /// </summary>
+        internal void ShowPreview(List<GameRecord> games, int tab, int statsView, string mode = null, int expandRow = -1)
         {
             _previewGames = games;
+            _expandedRows.Clear();
+            _statsSignature = null;
             (tab == 0 ? CollectionTab : tab == 1 ? DecksTab : tab == 2 ? StatsTab : SettingsTab).IsChecked = true;
-            (statsView == 2 ? StatsMatchesTab : statsView == 1 ? StatsOpponentsTab : StatsDecksTab).IsChecked = true;
             RefreshStatsUi();
             if (StatsModeCombo.ItemsSource is List<string> modes && modes.Count > 0)
-            {
                 StatsModeCombo.SelectedItem = mode != null && modes.Contains(mode) ? mode : modes[0];
-                RefreshStatsUi();
-            }
+            (statsView == 4 ? StatsChartTab : statsView == 3 ? StatsMonthsTab : statsView == 2 ? StatsMatchesTab
+                : statsView == 1 ? StatsOpponentsTab : StatsDecksTab).IsChecked = true;
+            RefreshStatsUi();
+            if (expandRow >= 0 && StatsRows.ItemsSource is List<StatsRow> rows && expandRow < rows.Count)
+                rows[expandRow].Expanded = true;
+            if (statsView == 4)
+                StatsChart.PreviewHover(0.62);
         }
     }
 }

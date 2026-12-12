@@ -79,7 +79,7 @@ namespace HearthstoneHungary.Core
         public const int FormatVersion = 2;
 
         /// <summary>A meccsek feltöltésének formátuma (api/app/games.php).</summary>
-        public const int GamesFormatVersion = 1;
+        public const int GamesFormatVersion = 2;
 
         /// <summary>Összekötés indítása. Hibánál null, és az <paramref name="error"/> a kiírandó üzenet.</summary>
         public static async Task<(LinkStart Start, string Error)> StartLinkAsync(string deviceId, string deviceName)
@@ -167,30 +167,20 @@ namespace HearthstoneHungary.Core
             return new ApiResult(ApiStatus.ServerError, null, message ?? $"A szerver hibát adott vissza (HTTP {(int)status}).");
         }
 
-        /// <summary>Lejátszott meccsek feltöltése (legfeljebb 50 egyszerre). Egy meccs csak egyszer kerül be, ezért bátran újraküldhető.</summary>
-        public static async Task<ApiResult> UploadGamesAsync(string token, IEnumerable<GameRecord> games)
+        /// <summary>
+        /// Lejátszott meccsek feltöltése (legfeljebb 50 egyszerre). Egy meccs csak egyszer kerül be, ezért bátran újraküldhető.
+        /// A <paramref name="ranks"/> a rangok és a Battlegrounds rating pillanatnyi állása (lásd <see cref="RanksJson"/>); ha meg van adva, a meccsek listája üres is lehet.
+        /// </summary>
+        public static async Task<ApiResult> UploadGamesAsync(string token, IEnumerable<GameRecord> games, JObject ranks = null)
         {
             var payload = new JObject
             {
                 ["format"] = GamesFormatVersion,
                 ["app_version"] = App.Version.ToString(),
-                ["games"] = new JArray(games.Select(g => new JObject
-                {
-                    ["uid"] = g.Uid,
-                    ["played_at"] = g.StartedUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
-                    ["duration"] = g.Duration,
-                    ["game_type"] = g.GameType,
-                    ["format_type"] = g.FormatType,
-                    ["result"] = g.Result,
-                    ["first"] = g.First,
-                    ["player_hero"] = g.PlayerHero,
-                    ["opponent_hero"] = g.OpponentHero,
-                    ["deck_id"] = g.DeckId,
-                    ["deck_name"] = g.DeckName,
-                    ["deckstring"] = g.Deckstring,
-                    ["build"] = g.Build
-                }))
+                ["games"] = new JArray(games.Select(GameJson))
             };
+            if (ranks != null)
+                payload["ranks"] = ranks;
             var (status, json, error) = await PostJsonAsync(HshuConfig.GamesApiUrl, payload, token).ConfigureAwait(false);
             if (error != null)
                 return new ApiResult(ApiStatus.NetworkError, null, error);
@@ -210,6 +200,63 @@ namespace HearthstoneHungary.Core
                 default:
                     return new ApiResult(ApiStatus.ServerError, null, message ?? $"A szerver hibát adott vissza (HTTP {(int)status}).");
             }
+        }
+
+        private static JObject GameJson(GameRecord g)
+        {
+            var json = new JObject
+            {
+                ["uid"] = g.Uid,
+                ["played_at"] = g.StartedUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+                ["duration"] = g.Duration,
+                ["game_type"] = g.GameType,
+                ["build"] = g.Build
+            };
+            if (GameInfo.IsBattlegrounds(g.GameType))
+            {
+                json["hero"] = g.PlayerHero;
+                json["hero_name"] = g.HeroName ?? "";
+                json["placement"] = g.Placement;
+                json["rating_before"] = g.RatingBefore;
+                json["rating_after"] = g.RatingAfter;
+                return json;
+            }
+            json["format_type"] = g.FormatType;
+            json["result"] = g.Result;
+            json["first"] = g.First;
+            json["player_hero"] = g.PlayerHero;
+            json["opponent_hero"] = g.OpponentHero;
+            json["deck_id"] = g.DeckId;
+            json["deck_name"] = g.DeckName;
+            json["deckstring"] = g.Deckstring;
+            if (g.GameType == "GT_RANKED" && (g.RankBefore != null || g.RankAfter != null))
+            {
+                json["rank_before"] = g.RankBefore;
+                json["legend_before"] = g.LegendBefore;
+                json["rank_after"] = g.RankAfter;
+                json["legend_after"] = g.LegendAfter;
+            }
+            return json;
+        }
+
+        /// <summary>A rangok és ratingek a feltöltés formátumában; null, ha nincs mit küldeni.</summary>
+        public static JObject RanksJson(LiveSnapshot snapshot)
+        {
+            var json = new JObject();
+            foreach (var rank in snapshot.Ranks)
+            {
+                var item = new JObject { ["rank"] = rank.Value.Rank, ["legend"] = rank.Value.Legend > 0 ? rank.Value.Legend : (int?)null };
+                if (rank.Value.Best > 0)
+                    item["best"] = rank.Value.Best;
+                if (rank.Value.Season > 0)
+                    item["season"] = rank.Value.Season;
+                json[rank.Key] = item;
+            }
+            if (snapshot.BgRating != null)
+                json["bg"] = new JObject { ["rating"] = snapshot.BgRating };
+            if (snapshot.BgDuosRating != null)
+                json["bg_duo"] = new JObject { ["rating"] = snapshot.BgDuosRating };
+            return json.Count > 0 ? json : null;
         }
 
         private static Task<(HttpStatusCode Status, JObject Json, string Error)> PostLinkAsync(JObject payload, string token) =>

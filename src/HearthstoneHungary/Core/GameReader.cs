@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using HackF5.UnitySpy.HearthstoneLib;
+using HearthstoneHungary.Memory;
 
 namespace HearthstoneHungary.Core
 {
@@ -35,6 +37,7 @@ namespace HearthstoneHungary.Core
         private MindVision _mindVision;
         private int _processId;
         private DateTime _attachedUtc;
+        private readonly HashSet<string> _loggedOnce = new HashSet<string>(StringComparer.Ordinal);
 
         public GameState State { get; private set; } = GameState.NotRunning;
 
@@ -133,6 +136,127 @@ namespace HearthstoneHungary.Core
                     return null;
                 }
             }
+        }
+
+        /// <summary>
+        /// A rangok (formátumonként) és a Battlegrounds rating most. A rangokat a játék a meccseken kívül is tárolja; ha az a hely nem
+        /// olvasható, rangsorolt meccs közben a meccs adataiból vesszük (az a meccs eleji állapot). Ami nem olvasható, az kimarad.
+        /// </summary>
+        /// <returns>null, ha a játék most nem olvasható, vagy semmit sem sikerült kiolvasni.</returns>
+        public LiveSnapshot ReadLive(bool inRankedGame)
+        {
+            lock (_lock)
+            {
+                if (_mindVision == null || State != GameState.Ready)
+                    return null;
+                var snapshot = new LiveSnapshot { TakenUtc = DateTime.UtcNow };
+                try
+                {
+                    var medals = HshuMemory.ReadMedals(_mindVision, out var diagnostics);
+                    if (medals != null)
+                    {
+                        foreach (var medal in medals)
+                        {
+                            var key = FormatKey(medal.Format);
+                            if (key != null && medal.Rank >= 1 && medal.Rank <= 51)
+                                snapshot.Ranks[key] = new RankValue { Rank = medal.Rank, Legend = medal.Legend, Best = medal.BestRank, Season = medal.SeasonId };
+                        }
+                        snapshot.RanksAreLive = snapshot.Ranks.Count > 0;
+                    }
+                    else if (diagnostics != null)
+                    {
+                        LogOnce("A rangok a meccseken kívül nem olvashatók: " + diagnostics);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogOnce("Hiba a rangok olvasásakor: " + ex.Message);
+                }
+
+                if (snapshot.Ranks.Count == 0 && inRankedGame)
+                {
+                    try
+                    {
+                        var player = _mindVision.GetMatchInfo()?.LocalPlayer;
+                        if (player != null)
+                        {
+                            AddMatchRank(snapshot, "standard", player.Standard);
+                            AddMatchRank(snapshot, "wild", player.Wild);
+                            AddMatchRank(snapshot, "classic", player.Classic);
+                            AddMatchRank(snapshot, "twist", player.Twist);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        LogOnce("Hiba a meccs rangjainak olvasásakor: " + ex.Message);
+                    }
+                }
+
+                try
+                {
+                    var bacon = HshuMemory.ReadBaconRating(_mindVision);
+                    if (bacon.Rating >= 0)
+                        snapshot.BgRating = bacon.Rating;
+                    if (bacon.DuosRating >= 0)
+                        snapshot.BgDuosRating = bacon.DuosRating;
+                }
+                catch (Exception ex)
+                {
+                    LogOnce("Hiba a Battlegrounds rating olvasásakor: " + ex.Message);
+                }
+                return snapshot.IsEmpty ? null : snapshot;
+            }
+        }
+
+        /// <summary>A most véget ért Battlegrounds meccs utáni rating (a játék a meccs végi képernyőn tárolja); null, ha (még) nincs meg.</summary>
+        public int? ReadBgNewRating()
+        {
+            lock (_lock)
+            {
+                if (_mindVision == null || State != GameState.Ready)
+                    return null;
+                try
+                {
+                    var rating = _mindVision.GetBattlegroundsNewRating();
+                    return rating > 0 ? rating : (int?)null;
+                }
+                catch (Exception ex)
+                {
+                    LogOnce("Hiba a meccs utáni Battlegrounds rating olvasásakor: " + ex.Message);
+                    return null;
+                }
+            }
+        }
+
+        /// <summary>A játék FormatType értéke → a formátum kulcsa.</summary>
+        private static string FormatKey(int format)
+        {
+            switch (format)
+            {
+                case 1: return "wild";
+                case 2: return "standard";
+                case 3: return "classic";
+                case 4: return "twist";
+                default: return null;
+            }
+        }
+
+        /// <summary>A könyvtár rangja (liga: 5 = bronz … 1 = gyémánt, azon belül 10-től 1-ig) a közös skálán: 1 = Bronz 10 … 50 = Gyémánt 1, 51 = Legenda.</summary>
+        private static void AddMatchRank(LiveSnapshot snapshot, string key, IRank rank)
+        {
+            if (rank == null)
+                return;
+            if (rank.LegendRank > 0)
+                snapshot.Ranks[key] = new RankValue { Rank = 51, Legend = rank.LegendRank, Season = Math.Max(0, rank.SeasonId) };
+            else if (rank.LeagueId >= 1 && rank.LeagueId <= 5 && rank.RankValue >= 1 && rank.RankValue <= 10)
+                snapshot.Ranks[key] = new RankValue { Rank = (5 - rank.LeagueId) * 10 + (11 - rank.RankValue), Season = Math.Max(0, rank.SeasonId) };
+        }
+
+        /// <summary>Ugyanazt a figyelmeztetést csak egyszer írjuk a naplóba (20 másodpercenként olvasunk).</summary>
+        private void LogOnce(string message)
+        {
+            if (_loggedOnce.Count < 50 && _loggedOnce.Add(message))
+                Log.Warn(message);
         }
 
         /// <param name="hasWindow">Van-e már ablaka a játéknak (induláskor egy ideig nincs).</param>

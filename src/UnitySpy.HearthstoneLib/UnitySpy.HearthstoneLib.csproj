@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- A Firestone memóriaolvasója (MIT). A forrás változtatás nélkül az external\unityspy mappában van. -->
+  <!-- A Firestone memóriaolvasója (MIT). A forrás változtatás nélkül az external\unityspy mappában van; az Extra mappa a saját kiegészítésünk. -->
 
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\external\unityspy\UnitySpy.HearthstoneLib\**\*.cs" />
+    <!-- Saját olvasók (rangok, Battlegrounds rating): a Firestone forrása mellé, azt nem módosítva -->
+    <Compile Include="Extra\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -57,6 +57,16 @@ namespace HearthstoneHungary.Core
                     Save(window, Path.Combine(directory, $"stats-opponents-{theme}.png"));
                     window.ShowPreview(games, 2, 2);
                     Save(window, Path.Combine(directory, $"stats-matches-{theme}.png"));
+                    window.ShowPreview(games, 2, 2, "Rangsorolt · Standard");
+                    Save(window, Path.Combine(directory, $"stats-ranked-{theme}.png"));
+                    window.ShowPreview(games, 2, 0, GameInfo.BattlegroundsName);
+                    Save(window, Path.Combine(directory, $"stats-bg-heroes-{theme}.png"));
+                    window.ShowPreview(games, 2, 1, GameInfo.BattlegroundsName);
+                    Save(window, Path.Combine(directory, $"stats-bg-places-{theme}.png"));
+                    window.ShowPreview(games, 2, 2, GameInfo.BattlegroundsName);
+                    Save(window, Path.Combine(directory, $"stats-bg-matches-{theme}.png"));
+                    window.ShowPreview(games, 2, 0, GameInfo.DuosName);
+                    Save(window, Path.Combine(directory, $"stats-bg-duos-{theme}.png"));
                     window.ShowPreview(noGames, 2, 0);
                     Save(window, Path.Combine(directory, $"stats-empty-{theme}.png"));
                     window.ShowPreview(games, 0, 0);
@@ -98,7 +108,7 @@ namespace HearthstoneHungary.Core
                 encoder.Save(stream);
         }
 
-        /// <summary>Minta meccsek: mindig ugyanazok (rögzített véletlenszám-generátor), többféle paklival, móddal és ellenféllel.</summary>
+        /// <summary>Minta meccsek: mindig ugyanazok (rögzített véletlenszám-generátor), többféle paklival, móddal és ellenféllel, Battlegrounds meccsekkel és rangokkal.</summary>
         private static List<GameRecord> SampleGames()
         {
             // név, hős, játékmód, formátum, pakli azonosító, győzelmi esély, meccsek száma
@@ -150,6 +160,63 @@ namespace HearthstoneHungary.Core
                 games[i].StartedUtc = time;
                 time = time.AddMinutes(-random.Next(12, 400));
             }
+
+            // rangok a rangsorolt meccsekhez, a legrégebbitől: három csillag egy rang, győzelem +1, vereség -1 csillag
+            var stars = new Dictionary<string, int> { ["FT_STANDARD"] = 78, ["FT_WILD"] = 52 };
+            for (var i = games.Count - 1; i >= 0; i--)
+            {
+                var game = games[i];
+                if (game.GameType != "GT_RANKED" || !stars.TryGetValue(game.FormatType, out var star))
+                    continue;
+                game.RankBefore = Math.Min(50, 1 + star / 3);
+                star = Math.Max(0, star + (game.Result == "win" ? 1 : -1));
+                game.RankAfter = Math.Min(50, 1 + star / 3);
+                stars[game.FormatType] = star;
+            }
+
+            // Battlegrounds: hős (megjelenéssel is), helyezés és a rating változása; a legrégebbitől, hogy a rating láncot alkosson
+            var heroes = new[]
+            {
+                Tuple.Create("TB_BaconShop_HERO_49", "Millhouse Manastorm"), Tuple.Create("TB_BaconShop_HERO_49_SKIN_A", "Pyrospike Millhouse"),
+                Tuple.Create("TB_BaconShop_HERO_38", "King Mukla"), Tuple.Create("TB_BaconShop_HERO_56", "Alexstrasza"),
+                Tuple.Create("BG20_HERO_202", "Mr. Bigglesworth"), Tuple.Create("TB_BaconShop_HERO_14", "Queen Wagtoggle"),
+                Tuple.Create("BG22_HERO_007", "Ambassador Faelin"), Tuple.Create("TB_BaconShop_HERO_25", "Lich Baz'hial"),
+                Tuple.Create("BG21_HERO_000", "Cariel Roame, a hosszú nevű hős a levágás próbájához"),
+            };
+            var battlegrounds = new List<GameRecord>();
+            foreach (var duos in new[] { false, true })
+            {
+                var rating = duos ? 4350 : 6120;
+                var count = duos ? 11 : 46;
+                var start = DateTime.UtcNow.AddDays(-30);
+                for (var i = 0; i < count; i++)
+                {
+                    var hero = heroes[Math.Min(heroes.Length - 1, (int)(Math.Pow(random.NextDouble(), 1.6) * heroes.Length))];
+                    var place = duos ? random.Next(1, 5) : Math.Min(8, 1 + (int)(Math.Pow(random.NextDouble(), 1.25) * 8));
+                    var change = duos ? (5 - place * 2) * random.Next(18, 34) : (9 - place * 2) * random.Next(9, 16);
+                    start = start.AddMinutes(random.Next(40, 30 * 24 * 60 / count));
+                    battlegrounds.Add(new GameRecord
+                    {
+                        Uid = "preview-bg-" + (duos ? "d" : "s") + i,
+                        StartedUtc = start,
+                        GameType = duos ? "GT_BATTLEGROUNDS_DUO" : "GT_BATTLEGROUNDS",
+                        FormatType = "FT_WILD",
+                        Result = place <= (duos ? 2 : 4) ? "win" : "loss",
+                        PlayerHero = hero.Item1,
+                        HeroName = hero.Item2,
+                        OpponentHero = "",
+                        DeckName = "",
+                        Placement = place,
+                        RatingBefore = rating,
+                        RatingAfter = Math.Max(0, rating + change),
+                        Duration = random.Next(900, 2400),
+                        Uploaded = true,
+                    });
+                    rating = Math.Max(0, rating + change);
+                }
+            }
+            games.AddRange(battlegrounds);
+            games.Sort((a, b) => b.StartedUtc.CompareTo(a.StartedUtc));
             return games;
         }
     }

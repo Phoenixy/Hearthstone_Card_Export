@@ -20,13 +20,16 @@ namespace HearthstoneHungary.Core
         /// <summary>POST: a lejátszott meccsek feltöltése (statisztika).</summary>
         public const string GamesApiUrl = SiteUrl + "/api/app/games.php";
 
+        /// <summary>GET: a Battlegrounds hősök neve és a megjelenések alap hőse (token nélkül).</summary>
+        public const string BgHeroesApiUrl = SiteUrl + "/api/app/bg_heroes.php";
+
         /// <summary>GET: a legfrissebb hírek címe és linkje (az "új hír" értesítéshez; token nélkül).</summary>
         public const string NewsApiUrl = SiteUrl + "/api/app/news.php";
 
         /// <summary>Az alkalmazás leírása; belépve a profil Gyűjtemény fülére visz (összekötött eszközök).</summary>
         public const string AppPageUrl = SiteUrl + "/app";
 
-        /// <summary>Belépve a profil Gyűjtemény fülének beállításaihoz visz: mi jelenjen meg az oldalon (pakli statisztika, aréna paklik, aréna futamok).</summary>
+        /// <summary>Belépve a profil Gyűjtemény fülének beállításaihoz visz: mi jelenjen meg az oldalon (pakli statisztika, aréna paklik, aréna futamok, Battlegrounds statisztika, rangok).</summary>
         public const string SettingsPageUrl = SiteUrl + "/app/settings";
 
         /// <summary>A token ebben a HTTP fejlécben megy. (Az Authorization fejlécet az Apache + proxy_fcgi alapból eldobja.)</summary>

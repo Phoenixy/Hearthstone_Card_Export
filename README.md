@@ -34,6 +34,13 @@ létrejön a profilodban, a „Megnyitás a pakli készítőben” gombbal előb
 a két kaszttal együtt, és feltölti a profilodba (kikapcsolható). A Statisztika fülön játékmódra és időszakra szűrve látod a nyerési
 arányodat, paklinként és ellenfél kasztonként táblázatban a mérleget, és a legutóbbi meccseket.
 
+**Battlegrounds:** a Battlegrounds és a Battlegrounds Duos meccseidnél a hőst, a helyezést és a rating változását rögzíti. A Statisztika
+fülön a Battlegrounds módot választva az első helyeidet, az átlagos helyezésedet, a top 4 arányodat, hősönként a mérleget és a helyezések
+megoszlását látod; a profilodban külön Battlegrounds fül mutatja ugyanezt a rating alakulásával (alapból csak neked, nyilvánossá tehető).
+
+**Rangok:** a rangsorolt meccseknél megjegyzi a rangodat a meccs előtt és után, a profilod Névjegy fülén pedig megjelenik a jelenlegi
+rangod és a szezon csúcsa formátumonként (alapból csak neked, nyilvánossá tehető).
+
 **Hírek:** ha új cikk jelenik meg a Hearthstone Hungary-n, tálcaértesítést kapsz (kikapcsolható).
 
 Az ablak bezárásakor a program a tálcán fut tovább; kilépni a tálcaikon menüjéből lehet. Alapból a Windows-szal együtt indul

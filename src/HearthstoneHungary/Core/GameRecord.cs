@@ -40,8 +40,35 @@ namespace HearthstoneHungary.Core
 
         public int Build { get; set; }
 
+        /// <summary>Battlegrounds: a helyezés (1-8, Duosban a csapaté: 1-4); más módban 0. A hős a <see cref="PlayerHero"/>.</summary>
+        public int Placement { get; set; }
+
+        /// <summary>Battlegrounds: a hős neve a játék naplójából (megjelenésnél annak a neve); lehet üres.</summary>
+        public string HeroName { get; set; }
+
+        /// <summary>Battlegrounds: a rating a meccs előtt és után (null, ha nem sikerült kiolvasni).</summary>
+        public int? RatingBefore { get; set; }
+
+        public int? RatingAfter { get; set; }
+
+        /// <summary>Rangsorolt meccs: a rang előtte és utána (1 = Bronz 10 … 50 = Gyémánt 1, 51 = Legenda), Legendánál a helyezéssel.</summary>
+        public int? RankBefore { get; set; }
+
+        public int? LegendBefore { get; set; }
+
+        public int? RankAfter { get; set; }
+
+        public int? LegendAfter { get; set; }
+
+        /// <summary>A meccs utáni rangra / ratingre még várunk (a játék pár másodperccel a meccs vége után frissíti): addig nem töltjük fel.</summary>
+        public bool AwaitingAfter { get; set; }
+
         /// <summary>Feltöltve a HSHU-ra (vagy végleg kihagyva, pl. túl régi).</summary>
         public bool Uploaded { get; set; }
+
+        /// <summary>A meccs vége (a kezdés + a hossza).</summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public DateTime EndedUtc => StartedUtc.AddSeconds(Duration);
     }
 
     internal static class GameInfo
@@ -63,12 +90,46 @@ namespace HearthstoneHungary.Core
 
         public static bool IsArena(string gameType) => gameType != null && gameType.IndexOf("ARENA", StringComparison.Ordinal) >= 0;
 
-        /// <summary>Csak a Ranked, a Casual és az aréna meccseket számoljuk (Brawl, baráti meccs, kaland nem).</summary>
-        public static bool IsCounted(string gameType) => gameType == "GT_RANKED" || gameType == "GT_CASUAL" || IsArena(gameType);
+        public const string BattlegroundsName = "Battlegrounds";
+        public const string DuosName = "Battlegrounds Duos";
+
+        /// <summary>Értékelt Battlegrounds meccs (egyéni vagy Duos); a baráti és a gép elleni változat nem.</summary>
+        public static bool IsBattlegrounds(string gameType) => gameType == "GT_BATTLEGROUNDS" || gameType == "GT_BATTLEGROUNDS_DUO";
+
+        public static bool IsDuos(string gameType) => gameType == "GT_BATTLEGROUNDS_DUO";
+
+        /// <summary>A Ranked, a Casual, az aréna és az értékelt Battlegrounds meccseket számoljuk (Brawl, baráti meccs, kaland nem).</summary>
+        public static bool IsCounted(string gameType) => gameType == "GT_RANKED" || gameType == "GT_CASUAL" || IsArena(gameType) || IsBattlegrounds(gameType);
+
+        /// <summary>A formátum kulcsa a rangokhoz ("standard", "wild", "classic", "twist"), vagy null.</summary>
+        public static string FormatKey(string formatType)
+        {
+            switch (formatType)
+            {
+                case "FT_STANDARD": return "standard";
+                case "FT_WILD": return "wild";
+                case "FT_CLASSIC": return "classic";
+                case "FT_TWIST": return "twist";
+                default: return null;
+            }
+        }
+
+        /// <summary>A rang neve: 1 = Bronz 10 … 50 = Gyémánt 1, 51 = Legenda (a helyezéssel, ha ismert); "" ha nincs rang.</summary>
+        public static string RankName(int? rank, int? legend)
+        {
+            var r = rank ?? 0;
+            if (r < 1 || r > 51)
+                return "";
+            if (r == 51)
+                return legend > 0 ? "Legenda #" + legend : "Legenda";
+            return new[] { "Bronz", "Ezüst", "Arany", "Platina", "Gyémánt" }[(r - 1) / 10] + " " + (10 - (r - 1) % 10);
+        }
 
         /// <summary>A mód neve kiírásra, pl. "Rangsorolt · Standard", "Aréna".</summary>
         public static string ModeName(string gameType, string formatType)
         {
+            if (IsBattlegrounds(gameType))
+                return IsDuos(gameType) ? DuosName : BattlegroundsName;
             if (IsArena(gameType))
                 return gameType.IndexOf("UNDERGROUND", StringComparison.Ordinal) >= 0 ? "Underground aréna" : "Aréna";
             var mode = gameType == "GT_RANKED" ? "Rangsorolt" : "Casual";

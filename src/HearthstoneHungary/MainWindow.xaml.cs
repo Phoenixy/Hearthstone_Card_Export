@@ -11,7 +11,7 @@ namespace HearthstoneHungary
     {
         private const string NoDecksText = "Még nem láttam paklit. Indíts el egy meccset a Hearthstone-ban, és a paklid megjelenik itt. (Ha most telepítetted az alkalmazást, előbb indítsd újra a játékot.)";
 
-        private const string NoGamesText = "Még nincs rögzített meccs. Játssz egy Ranked, Casual vagy aréna meccset, és az eredménye megjelenik itt. (Ha most telepítetted az alkalmazást, előbb indítsd újra a játékot.)";
+        private const string NoGamesText = "Még nincs rögzített meccs. Játssz egy Ranked, Casual, aréna vagy Battlegrounds meccset, és az eredménye megjelenik itt. (Ha most telepítetted az alkalmazást, előbb indítsd újra a játékot.)";
 
         private readonly App _app;
         private bool _initializing = true;

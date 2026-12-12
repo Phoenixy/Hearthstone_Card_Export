@@ -7,7 +7,10 @@ using HearthstoneHungary.Core;
 
 namespace HearthstoneHungary
 {
-    /// <summary>A Statisztika fül: szűrők (mód, időszak), összesítés, majd a paklik, az ellenfelek és a meccsek táblázata.</summary>
+    /// <summary>
+    /// A Statisztika fül: szűrők (mód, időszak), összesítés, majd a paklik, az ellenfelek és a meccsek táblázata.
+    /// Battlegrounds módban ugyanez a felület a helyezéseket mutatja: első helyek, átlagos helyezés, top 4 arány; hősök, helyezések, meccsek.
+    /// </summary>
     public partial class MainWindow
     {
         private bool _fillingStats;
@@ -64,7 +67,7 @@ namespace HearthstoneHungary
             {
                 _fillingStats = true;
                 StatsModeCombo.ItemsSource = modes;
-                StatsModeCombo.SelectedItem = mode != null && modes.Contains(mode) ? mode : GameStats.AllModes;
+                StatsModeCombo.SelectedItem = mode != null && modes.Contains(mode) ? mode : modes[0];
                 _fillingStats = false;
                 mode = StatsModeCombo.SelectedItem as string;
             }
@@ -72,16 +75,35 @@ namespace HearthstoneHungary
             var view = StatsMatchesTab.IsChecked == true ? 2 : StatsOpponentsTab.IsChecked == true ? 1 : 0;
 
             // Ha semmi nem változott, a táblázatokhoz nem nyúlunk (különben minden állapotfrissítésnél visszaugrana a görgetés).
-            var signature = $"{games.Count}|{games[0].Uid}|{mode}|{period}|{view}|{DateTime.Now:yyyyMMdd}";
+            var battlegrounds = GameStats.IsBattlegroundsMode(mode);
+            var duos = mode == GameInfo.DuosName;
+            var filtered = GameStats.Filter(games, mode, period, DateTime.Now);
+
+            // A játékból most kiolvasott rang (ha egyetlen rangsorolt formátum van kiválasztva) és Battlegrounds rating; az előnézetben nincs.
+            var live = _previewGames == null;
+            var formatKey = !battlegrounds && filtered.Count > 0 && filtered.All(g => g.GameType == "GT_RANKED" && g.FormatType == filtered[0].FormatType)
+                ? GameInfo.FormatKey(filtered[0].FormatType) : null;
+            var rank = live ? _app.Games.KnownRank(formatKey) : null;
+            var rating = live && battlegrounds ? _app.Games.KnownBgRating(duos) : null;
+            var heroes = _app.Games.Heroes;
+            var newest = games[0];
+
+            var signature = $"{games.Count}|{newest.Uid}|{newest.RankAfter}|{newest.RatingAfter}|{mode}|{period}|{view}|{DateTime.Now:yyyyMMdd}"
+                + $"|{rank?.Rank}|{rank?.Legend}|{rank?.Best}|{rating}|{heroes.Version}";
             if (signature == _statsSignature)
                 return;
             _statsSignature = signature;
 
-            var stats = GameStats.Compute(GameStats.Filter(games, mode, period, DateTime.Now));
+            var stats = battlegrounds ? GameStats.ComputeBattlegrounds(filtered, duos, heroes, rating) : GameStats.Compute(filtered, rank);
             StatGamesText.Text = stats.Games.ToString();
-            StatWinsText.Text = stats.Wins.ToString();
-            StatLossesText.Text = stats.Losses.ToString();
+            StatWinsText.Text = stats.WinsText;
+            StatLossesText.Text = stats.LossesText;
             StatRateText.Text = stats.RateText;
+            StatWinsLabel.Text = stats.WinsLabel;
+            StatLossesLabel.Text = stats.LossesLabel;
+            StatRateLabel.Text = stats.RateLabel;
+            // Battlegroundsban a harmadik csempe az átlagos helyezés: az nem vereség, ezért nem piros
+            StatLossesText.SetResourceReference(TextBlock.ForegroundProperty, stats.Battlegrounds ? "HshuText" : "LossRed");
 
             // A nyerési arány csempéje kiemelve: 50% fölött zöld, alatta piros
             var good = stats.RateKind == "good";
@@ -103,7 +125,12 @@ namespace HearthstoneHungary
 
             StatsTableView.Visibility = view == 2 ? Visibility.Collapsed : Visibility.Visible;
             StatsMatchesView.Visibility = view == 2 ? Visibility.Visible : Visibility.Collapsed;
-            StatsNameHeader.Text = view == 1 ? "ELLENFÉL" : "PAKLI";
+            StatsDecksTab.Content = stats.FirstTab;
+            StatsOpponentsTab.Content = stats.SecondTab;
+            StatsNameHeader.Text = view == 1 ? stats.SecondHeader : stats.FirstHeader;
+            StatsCol2Header.Text = view == 1 ? stats.SecondCol2Header : stats.Col2Header;
+            StatsCol3Header.Text = view == 1 ? stats.SecondCol3Header : stats.Col3Header;
+            StatsRateHeader.Text = view == 1 ? stats.SecondRateHeader : stats.RateHeader;
             StatsRows.ItemsSource = view == 1 ? stats.Opponents : stats.Decks;
             StatsMatches.ItemsSource = stats.Matches;
             StatsRowsScroll.ScrollToTop();
@@ -111,13 +138,18 @@ namespace HearthstoneHungary
             StatsNoRowsText.Visibility = stats.Games == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        /// <summary>Előnézet (lásd PreviewRenderer): minta meccsek, a megadott fül és a Statisztika belső füle (0 paklik, 1 ellenfelek, 2 meccsek).</summary>
-        internal void ShowPreview(List<GameRecord> games, int tab, int statsView)
+        /// <summary>Előnézet (lásd PreviewRenderer): minta meccsek, a megadott fül, a Statisztika belső füle (0 paklik, 1 ellenfelek, 2 meccsek) és a játékmód (null: az első).</summary>
+        internal void ShowPreview(List<GameRecord> games, int tab, int statsView, string mode = null)
         {
             _previewGames = games;
             (tab == 0 ? CollectionTab : tab == 1 ? DecksTab : tab == 2 ? StatsTab : SettingsTab).IsChecked = true;
             (statsView == 2 ? StatsMatchesTab : statsView == 1 ? StatsOpponentsTab : StatsDecksTab).IsChecked = true;
             RefreshStatsUi();
+            if (StatsModeCombo.ItemsSource is List<string> modes && modes.Count > 0)
+            {
+                StatsModeCombo.SelectedItem = mode != null && modes.Contains(mode) ? mode : modes[0];
+                RefreshStatsUi();
+            }
         }
     }
 }

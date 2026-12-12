@@ -32,7 +32,13 @@ namespace HearthstoneHungary.Core
                 {
                     var games = JsonConvert.DeserializeObject<List<GameRecord>>(File.ReadAllText(FilePath));
                     if (games != null)
-                        return new GameStore(games.Where(g => g != null && !string.IsNullOrEmpty(g.Uid)).ToList());
+                    {
+                        var list = games.Where(g => g != null && !string.IsNullOrEmpty(g.Uid)).ToList();
+                        // ami az előző futás végén még a meccs utáni rangra várt, arra már nem várunk
+                        foreach (var game in list)
+                            game.AwaitingAfter = false;
+                        return new GameStore(list);
+                    }
                 }
             }
             catch (Exception ex)
@@ -76,11 +82,35 @@ namespace HearthstoneHungary.Core
             }
         }
 
-        /// <summary>A még fel nem töltött meccsek, a legrégebbi elöl.</summary>
+        /// <summary>A még fel nem töltött meccsek, a legrégebbi elöl. Ami a meccs utáni rangra / ratingre vár, az még nem megy fel.</summary>
         public List<GameRecord> Pending(int max)
         {
             lock (_lock)
-                return _games.Where(g => !g.Uploaded).OrderBy(g => g.StartedUtc).Take(max).ToList();
+                return _games.Where(g => !g.Uploaded && !g.AwaitingAfter).OrderBy(g => g.StartedUtc).Take(max).ToList();
+        }
+
+        /// <summary>Van-e feltölthető meccs.</summary>
+        public bool HasUploadable
+        {
+            get
+            {
+                lock (_lock)
+                    return _games.Any(g => !g.Uploaded && !g.AwaitingAfter);
+            }
+        }
+
+        /// <summary>A meccs utáni rangra / ratingre váró meccsek.</summary>
+        public List<GameRecord> Awaiting()
+        {
+            lock (_lock)
+                return _games.Where(g => g.AwaitingAfter).ToList();
+        }
+
+        /// <summary>Mentés, miután egy meccs adatai helyben módosultak.</summary>
+        public void SaveChanges()
+        {
+            lock (_lock)
+                Save();
         }
 
         public int PendingCount
@@ -108,7 +138,7 @@ namespace HearthstoneHungary.Core
             {
                 Directory.CreateDirectory(AppSettings.DataDir);
                 var temp = FilePath + ".tmp";
-                File.WriteAllText(temp, JsonConvert.SerializeObject(_games, Formatting.None));
+                File.WriteAllText(temp, JsonConvert.SerializeObject(_games, Formatting.None, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore }));
                 if (File.Exists(FilePath))
                     File.Replace(temp, FilePath, null);
                 else

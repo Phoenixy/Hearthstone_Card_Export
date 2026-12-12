@@ -1,3 +1,13 @@
+v5.0.0.0 - 2026/12/12
+- ÚJDONSÁG: Battlegrounds statisztika. Az alkalmazás rögzíti a Battlegrounds és a Battlegrounds Duos meccseidet: a hőst, a helyezést és a rating változását. A Statisztika fülön a Battlegrounds módot választva látod az első helyeid számát, az átlagos helyezésedet és a top 4 (Duosban top 2) arányodat, a jelenlegi és a legmagasabb ratingedet, hősönként a mérleget, a helyezések megoszlását és a legutóbbi meccseket. A szűrő „Hearthstone és Aréna” eleme a Ranked, Casual és aréna meccseket összesíti, a Battlegrounds külön nézet.
+- A Battlegrounds meccsek a Hearthstone Hungary profilod új Battlegrounds fülére is felkerülnek (a Gyűjtemény fül után), a rating alakulásának grafikonjával. Alapból csak te látod; a profilod Gyűjtemény fülén, az alkalmazás beállításainál teheted nyilvánossá.
+- ÚJDONSÁG: Rangok követése. A rangsorolt meccseknél az alkalmazás megjegyzi a rangodat a meccs előtt és után (pl. Arany 5 → Arany 4), a Statisztika fülön egy rangsorolt formátumot választva látod a jelenlegi rangodat és a szezon csúcsát. A profilod Névjegy fülén megjelenik a jelenlegi rangod és a szezon csúcsa formátumonként; ez is alapból privát, és ugyanott tehető nyilvánossá.
+- A rangot és a ratinget az alkalmazás a játékból olvassa ki. Ha egy Hearthstone frissítés után ez átmenetileg nem sikerül, a meccsek e nélkül is rögzülnek és feltöltődnek.
+- ÚJDONSÁG: Megújult a Statisztika fül. Felül szűrhetsz játékmódra és időszakra (ma, utolsó 7 nap, ez a hónap, előző hónap), alatta négy csempe mutatja a meccsek, győzelmek és vereségek számát, kiemelve a nyerési arányt (50% fölött zöld, alatta piros), egy arány sávval.
+- Három táblázat között válthatsz: Paklik (paklinként a mérleg és a nyerési arány), Ellenfelek (kasztonként, a kaszt színével jelölve) és Meccsek (a legutóbbi 100 meccs: eredmény, a két kaszt, pakli, mód, a meccs hossza). A győzelmek zölddel, a vereségek pirossal látszanak.
+- Új adatok: nyerési arány kezdőként és érmével, az átlagos meccshossz és a jelenlegi győzelmi vagy vereség sorozat.
+- A görgetősávok sötét megjelenésben is sötétek (a paklik legördülő listájában is).
+- A kiadások nincsenek digitálisan aláírva: a SignPath Foundation ilyen kis letöltésszámú programot nem vállal, ezért a kódaláírás előkészítése kikerült. A telepítéskor megjelenő Windows figyelmeztetésnél továbbra is: További információ → Futtatás mindenképp.
 v4.0.1.0 - 2026/11/25
 - Érthetőbb beállítás: „Statisztikák mentése és aréna paklik feltöltése”, csillaggal jelölve, hogy a megjelenítést a weboldalon, a profilodban állíthatod.
 v4.0.0.0 - 2026/11/24

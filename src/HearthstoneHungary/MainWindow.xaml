@@ -211,6 +211,235 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Vékony görgetősáv (a Windows alapértelmezettje sötét megjelenésben világos maradna). Csak függőlegesen görgetünk. -->
+        <Style TargetType="{x:Type ScrollBar}">
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="MinWidth" Value="8"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="{x:Type Thumb}">
+                                                <Border CornerRadius="3" Margin="1,0" Background="{DynamicResource ScrollThumb}"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Statisztika fül: összesítő csempe (szám + felirat) -->
+        <Style x:Key="StatTile" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{DynamicResource TileBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource RowBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="4,8,4,7"/>
+            <Setter Property="Margin" Value="4,0"/>
+        </Style>
+
+        <Style x:Key="StatValue" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="25"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{DynamicResource HshuText}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="StatLabel" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource HshuMuted}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,1,0,0"/>
+        </Style>
+
+        <!-- Táblázat fejléc és cellák -->
+        <Style x:Key="StatHeader" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource HshuMuted}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="StatCell" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{DynamicResource HshuText}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- A nyerési arány színe: 50% fölött zöld, alatta piros -->
+        <Style x:Key="RateText" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{DynamicResource HshuText}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding RateKind}" Value="good">
+                    <Setter Property="Foreground" Value="{DynamicResource WinGreen}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding RateKind}" Value="bad">
+                    <Setter Property="Foreground" Value="{DynamicResource LossRed}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Belső fül a Statisztikán belül: a kiválasztott kék „pirula” -->
+        <Style x:Key="PillTab" TargetType="{x:Type RadioButton}">
+            <Setter Property="Foreground" Value="{DynamicResource HshuMuted}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RadioButton}">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="{DynamicResource RowBorder}" BorderThickness="1" CornerRadius="13" Padding="12,4">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource HshuText}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HshuBlue}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HshuBlue}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource HshuBlue}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Egy pakli vagy ellenfél kaszt sora; Battlegroundsban egy hős vagy egy helyezés -->
+        <DataTemplate x:Key="StatsRowTemplate">
+            <Border BorderBrush="{DynamicResource RowBorder}" BorderThickness="0,0,0,1" Padding="0,4">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="50"/>
+                        <ColumnDefinition Width="42"/>
+                        <ColumnDefinition Width="42"/>
+                        <ColumnDefinition Width="72"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Ellipse Width="9" Height="9" Margin="1,0,8,0" VerticalAlignment="Center" Fill="{Binding Dot}"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource HshuText}" TextTrimming="CharacterEllipsis"
+                                       Text="{Binding Name}" ToolTip="{Binding Name}"/>
+                            <TextBlock FontSize="11" Foreground="{DynamicResource HshuMuted}" TextTrimming="CharacterEllipsis"
+                                       Text="{Binding Sub}" Visibility="{Binding SubVisibility}"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Grid.Column="1" Style="{StaticResource StatCell}" Text="{Binding Games}"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource StatCell}" Foreground="{DynamicResource WinGreen}" Text="{Binding Col2}"/>
+                    <TextBlock x:Name="Col3" Grid.Column="3" Style="{StaticResource StatCell}" Foreground="{DynamicResource LossRed}" Text="{Binding Col3}"/>
+                    <StackPanel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,6,0" Width="52">
+                        <TextBlock Style="{StaticResource RateText}" HorizontalAlignment="Right" Text="{Binding RateText}"/>
+                        <Border x:Name="BarTrack" Height="4" CornerRadius="2" Margin="0,3,0,0" Background="{DynamicResource LossRed}" Visibility="{Binding BarVisibility}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="{Binding WinStar}"/>
+                                    <ColumnDefinition Width="{Binding LossStar}"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="BarFill" CornerRadius="2" Background="{DynamicResource WinGreen}"/>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <!-- A harmadik oszlop nem vereség (pl. átlagos helyezés): nem piros -->
+                <DataTrigger Binding="{Binding Col3Neutral}" Value="True">
+                    <Setter TargetName="Col3" Property="Foreground" Value="{DynamicResource HshuText}"/>
+                </DataTrigger>
+                <!-- A sáv részesedést mutat (helyezések megoszlása): kék, halvány háttéren -->
+                <DataTrigger Binding="{Binding BarNeutral}" Value="True">
+                    <Setter TargetName="BarTrack" Property="Background" Value="{DynamicResource RowBorder}"/>
+                    <Setter TargetName="BarFill" Property="Background" Value="{DynamicResource HshuBlue}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Egy meccs sora: eredmény, a két kaszt, időpont; alatta a pakli és a mód. Battlegroundsban: helyezés, hős; alatta a rating változása -->
+        <DataTemplate x:Key="MatchRowTemplate">
+            <Border BorderBrush="{DynamicResource RowBorder}" BorderThickness="0,0,0,1" Padding="0,4">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="Pill" Width="30" Height="22" CornerRadius="4" Margin="1,0,10,0" VerticalAlignment="Center" Background="{DynamicResource HshuMuted}">
+                        <TextBlock FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding ResultText}"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="9" Height="9" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding PlayerDot}" Visibility="{Binding OpponentVisibility}"/>
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource HshuText}" Text="{Binding PlayerClass}"/>
+                            <StackPanel Orientation="Horizontal" Visibility="{Binding OpponentVisibility}">
+                                <TextBlock FontSize="12" Foreground="{DynamicResource HshuMuted}" Margin="7,0" VerticalAlignment="Center" Text="vs"/>
+                                <Ellipse Width="9" Height="9" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding OpponentDot}"/>
+                                <TextBlock FontSize="13" Foreground="{DynamicResource HshuText}" Text="{Binding OpponentClass}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource HshuMuted}" TextTrimming="CharacterEllipsis" Text="{Binding Detail}" ToolTip="{Binding Detail}"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" FontSize="12" Foreground="{DynamicResource HshuMuted}" VerticalAlignment="Center" Margin="8,0,6,0" Text="{Binding When}"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding ResultKind}" Value="win">
+                    <Setter TargetName="Pill" Property="Background" Value="{DynamicResource WinGreen}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding ResultKind}" Value="loss">
+                    <Setter TargetName="Pill" Property="Background" Value="{DynamicResource LossRed}"/>
+                </DataTrigger>
+                <!-- Battlegrounds helyezés: a szín a helyezésé (zöldtől a pirosig) -->
+                <DataTrigger Binding="{Binding ResultKind}" Value="place">
+                    <Setter TargetName="Pill" Property="Background" Value="{Binding PillBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Kis címke az összesítés alatt -->
+        <DataTemplate x:Key="StatChipTemplate">
+            <Border Background="{DynamicResource TileBackground}" BorderBrush="{DynamicResource RowBorder}" BorderThickness="1" CornerRadius="11" Padding="9,2,9,3" Margin="0,0,6,6"
+                    ToolTip="{Binding Tip}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontSize="11.5" Foreground="{DynamicResource HshuMuted}" Text="{Binding Label}"/>
+                    <TextBlock x:Name="Value" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource HshuText}" Margin="5,0,0,0" Text="{Binding Value}"/>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="good">
+                    <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource WinGreen}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="bad">
+                    <Setter TargetName="Value" Property="Foreground" Value="{DynamicResource LossRed}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </Window.Resources>
 
     <Grid Background="{DynamicResource WindowBase}">
@@ -301,17 +530,111 @@
             </StackPanel>
 
             <StackPanel x:Name="StatsPanel" Visibility="Hidden">
-            <!-- A lejátszott meccsek a játék naplójából -->
+            <!-- A lejátszott meccsek a játék naplójából: szűrők, összesítés, majd paklik / ellenfelek / meccsek táblázata (Battlegroundsban hősök / helyezések / meccsek) -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource CardTitle}" Text="Győzelmek és vereségek"/>
-                    <TextBlock x:Name="StatsSummaryText" Style="{StaticResource BodyText}"/>
-                    <TextBlock x:Name="StatsRecentTitle" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,10,0,2" Text="Legutóbbi meccsek"/>
-                    <TextBlock x:Name="StatsRecentText" Style="{StaticResource MutedText}"/>
-                    <TextBlock x:Name="StatsStatusText" Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
-                    <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,0">
-                        <Run Text="Hogy a meccseidből mi jelenjen meg az oldalon (statisztika a paklijaidnál, aréna paklik, aréna futamok, és hogy mások is lássák-e), azt a profilodban állíthatod be."/>
-                        <Hyperlink Click="SiteSettings_Click" Foreground="{DynamicResource HshuLink}">Megjelenítés beállítása a HSHU-n</Hyperlink>
+                    <TextBlock x:Name="StatsEmptyText" Style="{StaticResource BodyText}" Visibility="Collapsed"/>
+
+                    <StackPanel x:Name="StatsContent">
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="StatsModeCombo" SelectionChanged="StatsFilter_Changed" ToolTip="Játékmód"/>
+                            <ComboBox x:Name="StatsPeriodCombo" Grid.Column="2" SelectionChanged="StatsFilter_Changed" ToolTip="Időszak"/>
+                        </Grid>
+
+                        <!-- Összesítés: meccsek, győzelmek, vereségek, kiemelve a nyerési arány (Battlegroundsban: első helyek, átlagos helyezés, top 4 arány) -->
+                        <UniformGrid Columns="4" Margin="-4,0,-4,8">
+                            <Border Style="{StaticResource StatTile}">
+                                <StackPanel>
+                                    <TextBlock x:Name="StatGamesText" Style="{StaticResource StatValue}"/>
+                                    <TextBlock Style="{StaticResource StatLabel}" Text="MECCS"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StatTile}">
+                                <StackPanel>
+                                    <TextBlock x:Name="StatWinsText" Style="{StaticResource StatValue}" Foreground="{DynamicResource WinGreen}"/>
+                                    <TextBlock x:Name="StatWinsLabel" Style="{StaticResource StatLabel}" Text="GYŐZELEM"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StatTile}">
+                                <StackPanel>
+                                    <TextBlock x:Name="StatLossesText" Style="{StaticResource StatValue}" Foreground="{DynamicResource LossRed}"/>
+                                    <TextBlock x:Name="StatLossesLabel" Style="{StaticResource StatLabel}" Text="VERESÉG"/>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="StatRateTile" Style="{StaticResource StatTile}">
+                                <StackPanel>
+                                    <TextBlock x:Name="StatRateText" Style="{StaticResource StatValue}"/>
+                                    <TextBlock x:Name="StatRateLabel" Style="{StaticResource StatLabel}" Text="NYERÉSI ARÁNY"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- Arány sáv: zöld a győzelmek, piros a vereségek része -->
+                        <Border x:Name="StatsBar" Height="8" CornerRadius="4" Margin="0,0,0,10" Background="{DynamicResource LossRed}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition x:Name="StatsBarWin" Width="*"/>
+                                    <ColumnDefinition x:Name="StatsBarLoss" Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="StatsBarFill" CornerRadius="4,0,0,4" Background="{DynamicResource WinGreen}"/>
+                            </Grid>
+                        </Border>
+
+                        <ItemsControl x:Name="StatsChips" ItemTemplate="{StaticResource StatChipTemplate}" Margin="0,0,0,4" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <RadioButton x:Name="StatsDecksTab" Style="{StaticResource PillTab}" GroupName="StatsTabs" Content="Paklik" IsChecked="True" Checked="StatsTab_Checked"/>
+                            <RadioButton x:Name="StatsOpponentsTab" Style="{StaticResource PillTab}" GroupName="StatsTabs" Content="Ellenfelek" Checked="StatsTab_Checked"/>
+                            <RadioButton x:Name="StatsMatchesTab" Style="{StaticResource PillTab}" GroupName="StatsTabs" Content="Meccsek" Checked="StatsTab_Checked"/>
+                        </StackPanel>
+
+                        <!-- A táblázat helye állandó magasságú, hogy az ablak ne ugráljon; a hosszabb lista görgethető -->
+                        <Grid Height="206">
+                            <DockPanel x:Name="StatsTableView">
+                                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RowBorder}" BorderThickness="0,0,0,1" Padding="0,0,8,5">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="50"/>
+                                            <ColumnDefinition Width="42"/>
+                                            <ColumnDefinition Width="42"/>
+                                            <ColumnDefinition Width="72"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="StatsNameHeader" Style="{StaticResource StatHeader}" HorizontalAlignment="Left" Margin="1,0,0,0" Text="PAKLI"/>
+                                        <TextBlock Grid.Column="1" Style="{StaticResource StatHeader}" Text="MECCS"/>
+                                        <TextBlock x:Name="StatsCol2Header" Grid.Column="2" Style="{StaticResource StatHeader}" Text="GY"/>
+                                        <TextBlock x:Name="StatsCol3Header" Grid.Column="3" Style="{StaticResource StatHeader}" Text="V"/>
+                                        <TextBlock x:Name="StatsRateHeader" Grid.Column="4" Style="{StaticResource StatHeader}" HorizontalAlignment="Right" Margin="0,0,6,0" Text="ARÁNY"/>
+                                    </Grid>
+                                </Border>
+                                <ScrollViewer x:Name="StatsRowsScroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                    <ItemsControl x:Name="StatsRows" ItemTemplate="{StaticResource StatsRowTemplate}" Focusable="False"/>
+                                </ScrollViewer>
+                            </DockPanel>
+                            <ScrollViewer x:Name="StatsMatchesView" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" Focusable="False" Visibility="Collapsed">
+                                <ItemsControl x:Name="StatsMatches" ItemTemplate="{StaticResource MatchRowTemplate}" Focusable="False"/>
+                            </ScrollViewer>
+                            <TextBlock x:Name="StatsNoRowsText" Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Text="Ebben a szűrésben nincs meccs." Visibility="Collapsed"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- A feltöltés állapota, mellette link a profil beállításaihoz (mi jelenjen meg az oldalon, és ki lássa) -->
+                    <TextBlock Style="{StaticResource MutedText}" Margin="0,8,0,0">
+                        <Run x:Name="StatsStatusRun"/>
+                        <Hyperlink Click="SiteSettings_Click" Foreground="{DynamicResource HshuLink}"
+                                   ToolTip="A profilodban állíthatod be, hogy a meccseidből mi jelenjen meg az oldalon, és ki lássa.">Megjelenítés beállítása a HSHU-n</Hyperlink>
                     </TextBlock>
                 </StackPanel>
             </Border>
@@ -334,7 +657,7 @@
                     <CheckBox x:Name="AutoUpdateCheck" Margin="0,6,0,0" Content="Automatikus frissítés (ajánlott)"
                               Checked="AutoUpdateCheck_Changed" Unchecked="AutoUpdateCheck_Changed"/>
                     <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0">
-                        <Run Text="*Itt azt állítod be, mit csináljon az alkalmazás. Hogy az oldalon mi jelenjen meg (statisztika a paklijaidnál, aréna paklik, aréna futamok), és ki lássa, az a profilodban állítható:"/>
+                        <Run Text="*Itt azt állítod be, mit csináljon az alkalmazás. Hogy az oldalon mi jelenjen meg (statisztika a paklijaidnál, aréna paklik, aréna futamok, Battlegrounds statisztika, rangok), és ki lássa, az a profilodban állítható:"/>
                         <Hyperlink Click="SiteSettings_Click" Foreground="{DynamicResource HshuLink}">beállítások a HSHU-n</Hyperlink>
                     </TextBlock>
                 </StackPanel>

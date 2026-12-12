@@ -48,6 +48,12 @@ namespace HearthstoneHungary.Core
         public string PlayerHero;
         public string OpponentHero;
         public string PlayerName;
+
+        /// <summary>Battlegrounds: a helyezés (1-8, Duosban a csapaté: 1-4); más módban 0.</summary>
+        public int Placement;
+
+        /// <summary>Battlegrounds: a hős neve, ahogy a napló kiírja (a játék nyelvén, megjelenésnél annak a neve); lehet üres.</summary>
+        public string HeroName;
     }
 
     /// <summary>
@@ -65,6 +71,13 @@ namespace HearthstoneHungary.Core
     ///   D 16:21:14.6276173 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE
     ///
     /// A saját játékos az, akinek a neve a meccs elején ismert (az ellenfélé ekkor még "UNKNOWN HUMAN PLAYER").
+    ///
+    /// Battlegrounds (GameType=GT_BATTLEGROUNDS, GT_BATTLEGROUNDS_DUO): a másik "játékos" a kocsma (GameAccountId=[hi=0 lo=0]), a saját hős
+    /// a hősválasztás után lesz a játékos HERO_ENTITY-je, a helyezés pedig a hős PLAYER_LEADERBOARD_PLACE címkéje (az utolsó értéke a végeredmény):
+    ///
+    ///   D 13:17:54.2795495 GameState.DebugPrintPower() -     Player EntityID=14 PlayerID=5 GameAccountId=[hi=144115198130930503 lo=38593682]
+    ///   D 13:18:11.0621247 GameState.DebugPrintPower() -     TAG_CHANGE Entity=Név#1234 tag=HERO_ENTITY value=93
+    ///   D 13:27:06.7498178 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=Millhouse Manastorm id=93 zone=PLAY zonePos=0 cardId=TB_BaconShop_HERO_49 player=5] tag=PLAYER_LEADERBOARD_PLACE value=1
     /// </summary>
     internal sealed class PowerLogParser
     {
@@ -72,8 +85,10 @@ namespace HearthstoneHungary.Core
 
         private static readonly Regex Line = new Regex(
             @"^[A-Z] (\d{1,2}:\d{2}:\d{2}(?:\.\d+)?) GameState\.DebugPrint(Power|Game)\(\) - (.*)$", RegexOptions.Compiled);
-        private static readonly Regex PlayerEntity = new Regex(@"^Player EntityID=(\d+) PlayerID=(\d+)", RegexOptions.Compiled);
+        private static readonly Regex PlayerEntity = new Regex(@"^Player EntityID=(\d+) PlayerID=(\d+)(?: GameAccountId=\[hi=\d+ lo=(\d+)\])?", RegexOptions.Compiled);
         private static readonly Regex FullEntity = new Regex(@"^FULL_ENTITY - Creating ID=(\d+) CardID=(\S*)", RegexOptions.Compiled);
+        private static readonly Regex UpdatedEntity = new Regex(@"^(?:FULL_ENTITY|SHOW_ENTITY|CHANGE_ENTITY) - Updating Entity=(.+) CardID=(\S*)", RegexOptions.Compiled);
+        private static readonly Regex Bracket = new Regex(@"^\[entityName=(.*?) id=(\d+) zone=\S+ zonePos=-?\d+ cardId=(\S*) player=(\d+)\]$", RegexOptions.Compiled);
         private static readonly Regex HeroEntity = new Regex(@"^tag=HERO_ENTITY value=(\d+)", RegexOptions.Compiled);
         private static readonly Regex TagChange = new Regex(@"^TAG_CHANGE Entity=(.+) tag=(\w+) value=(\w+)", RegexOptions.Compiled);
         private static readonly Regex PlayerName = new Regex(@"^PlayerID=(\d+), PlayerName=(.*)$", RegexOptions.Compiled);
@@ -82,6 +97,7 @@ namespace HearthstoneHungary.Core
         private readonly HashSet<string> _knownNames;
         private Game _game;
         private int _blockPlayer;
+        private string _blockEntity;
         private bool _spectating;
 
         /// <param name="knownPlayerNames">A saját BattleTag(ek), ha ismert: újracsatlakozás után a napló mindkét nevet kiírja, ilyenkor ebből derül ki, melyik a saját.</param>
@@ -104,7 +120,29 @@ namespace HearthstoneHungary.Core
             public readonly Dictionary<int, string> Names = new Dictionary<int, string>();
             public readonly List<KeyValuePair<string, string>> PlayStates = new List<KeyValuePair<string, string>>();
             public string FirstEntity;
+
+            // Battlegrounds
+            /// <summary>Valódi fiókhoz tartozó játékosok (a kocsma GameAccountId-ja 0).</summary>
+            public readonly HashSet<int> RealPlayers = new HashSet<int>();
+            /// <summary>A játékos mostani hőse (a HERO_ENTITY utolsó értéke).</summary>
+            public readonly Dictionary<int, string> CurrentHero = new Dictionary<int, string>();
+            /// <summary>A hős lapok (a CardID-ben "HERO") kártyaazonosítója, neve és gazdája entitásonként.</summary>
+            public readonly Dictionary<string, string> BgCard = new Dictionary<string, string>();
+            public readonly Dictionary<string, string> BgName = new Dictionary<string, string>();
+            public readonly Dictionary<string, int> BgController = new Dictionary<string, int>();
+            public readonly Dictionary<string, int> Places = new Dictionary<string, int>();
+            /// <summary>Játékosonként az az entitás, amelyiknek utoljára változott a helyezése.</summary>
+            public readonly Dictionary<int, string> LastPlaced = new Dictionary<int, string>();
         }
+
+        /// <summary>Folyamatban van-e meccs (a napló eddig olvasott része szerint).</summary>
+        public bool InGame => _game != null;
+
+        /// <summary>A folyamatban lévő meccs játékmódja (pl. GT_RANKED), vagy null.</summary>
+        public string CurrentGameType => _game?.GameType;
+
+        /// <summary>A folyamatban lévő meccs kezdete (helyi idő), vagy null.</summary>
+        public DateTime? CurrentGameStart => _game?.StartLocal;
 
         /// <summary>Egy naplósor feldolgozása. Befejezett (és értelmezhető) meccsnél a meccset adja vissza, különben null-t.</summary>
         public ParsedGame Feed(string line)
@@ -141,6 +179,7 @@ namespace HearthstoneHungary.Core
             {
                 _game = _spectating ? null : new Game { StartStamp = m.Groups[1].Value, StartLocal = when };
                 _blockPlayer = 0;
+                _blockEntity = null;
                 return null;
             }
             if (_game == null)
@@ -151,22 +190,50 @@ namespace HearthstoneHungary.Core
                 Match hero;
                 if (_blockPlayer > 0 && (hero = HeroEntity.Match(text)).Success)
                     _game.HeroEntity[_blockPlayer] = hero.Groups[1].Value;
+                else if (_blockEntity != null)
+                    ReadEntityTag(_game, _blockEntity, text);
                 return null;
             }
             _blockPlayer = 0;
+            _blockEntity = null;
 
             Match match;
             if ((match = PlayerEntity.Match(text)).Success)
             {
                 _blockPlayer = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
                 _game.EntityPlayer[match.Groups[1].Value] = _blockPlayer;
+                if (match.Groups[3].Success && match.Groups[3].Value.TrimStart('0').Length > 0)
+                    _game.RealPlayers.Add(_blockPlayer);
             }
-            else if (text.StartsWith("FULL_ENTITY", StringComparison.Ordinal))
+            else if (text.StartsWith("FULL_ENTITY - Creating", StringComparison.Ordinal))
             {
-                // csak a két kezdő hős lapja kell
-                if ((match = FullEntity.Match(text)).Success && _game.HeroEntity.ContainsValue(match.Groups[1].Value)
-                    && !_game.EntityCard.ContainsKey(match.Groups[1].Value))
-                    _game.EntityCard[match.Groups[1].Value] = match.Groups[2].Value;
+                if ((match = FullEntity.Match(text)).Success)
+                {
+                    var id = match.Groups[1].Value;
+                    var card = match.Groups[2].Value;
+                    // a két kezdő hős lapja (ebből lesz a kaszt)
+                    if (_game.HeroEntity.ContainsValue(id) && !_game.EntityCard.ContainsKey(id))
+                        _game.EntityCard[id] = card;
+                    // Battlegrounds: a hős lapok (a helyezésük a blokk címkéi között is jöhet)
+                    if (IsHeroCard(card))
+                    {
+                        _game.BgCard[id] = card;
+                        _blockEntity = id;
+                    }
+                }
+            }
+            else if (text.IndexOf(" - Updating Entity=", StringComparison.Ordinal) > 0)
+            {
+                // felfedett vagy átalakult hős lap (Battlegrounds)
+                if ((match = UpdatedEntity.Match(text)).Success && IsHeroCard(match.Groups[2].Value))
+                {
+                    var id = EntityId(_game, match.Groups[1].Value);
+                    if (id != null)
+                    {
+                        _game.BgCard[id] = match.Groups[2].Value;
+                        _blockEntity = id;
+                    }
+                }
             }
             else if (text.StartsWith("TAG_CHANGE", StringComparison.Ordinal) && (match = TagChange.Match(text)).Success)
             {
@@ -177,6 +244,18 @@ namespace HearthstoneHungary.Core
                     _game.PlayStates.Add(new KeyValuePair<string, string>(entity, value));
                 else if (tag == "FIRST_PLAYER" && value == "1")
                     _game.FirstEntity = entity;
+                else if (tag == "HERO_ENTITY")
+                {
+                    var player = PlayerOf(_game, entity);
+                    if (player != 0)
+                        _game.CurrentHero[player] = value;
+                }
+                else if (tag == "PLAYER_LEADERBOARD_PLACE")
+                {
+                    var id = EntityId(_game, entity);
+                    if (id != null && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var place))
+                        SetPlace(_game, id, place);
+                }
                 else if (tag == "STATE" && value == "COMPLETE" && (entity == "GameEntity" || entity == "1"))
                 {
                     var finished = Finish(_game, when);
@@ -202,8 +281,112 @@ namespace HearthstoneHungary.Core
                 _game.Names[int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)] = match.Groups[2].Value.Trim();
         }
 
+        /// <summary>Battlegrounds módok (a baráti és a gép elleni változat is ezzel kezdődik).</summary>
+        private static bool IsBattlegrounds(string gameType) => gameType != null && gameType.StartsWith("GT_BATTLEGROUNDS", StringComparison.Ordinal);
+
+        /// <summary>Hős lap-e (Battlegrounds hősök: TB_BaconShop_HERO_49, BG20_HERO_101, megjelenésnél …_SKIN_A).</summary>
+        private static bool IsHeroCard(string cardId) => cardId != null && cardId.IndexOf("HERO", StringComparison.Ordinal) >= 0;
+
+        /// <summary>Az Entity= értékből az entitás száma: lehet maga a szám, vagy [entityName=… id=93 … cardId=… player=5]. A hős lapok nevét és gazdáját is megjegyzi.</summary>
+        private static string EntityId(Game game, string entity)
+        {
+            if (entity.Length == 0)
+                return null;
+            if (entity[0] != '[')
+                return char.IsDigit(entity[0]) && entity.All(char.IsDigit) ? entity : null;
+            var m = Bracket.Match(entity);
+            if (!m.Success)
+                return null;
+            var id = m.Groups[2].Value;
+            if (IsHeroCard(m.Groups[3].Value))
+            {
+                game.BgCard[id] = m.Groups[3].Value;
+                game.BgName[id] = m.Groups[1].Value;
+                game.BgController[id] = int.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture);
+            }
+            return id;
+        }
+
+        /// <summary>Egy entitás blokkjának (FULL_ENTITY, SHOW_ENTITY) címkéje: a hős helyezése és gazdája.</summary>
+        private static void ReadEntityTag(Game game, string id, string text)
+        {
+            const string place = "tag=PLAYER_LEADERBOARD_PLACE value=";
+            const string controller = "tag=CONTROLLER value=";
+            int value;
+            if (text.StartsWith(place, StringComparison.Ordinal))
+            {
+                if (int.TryParse(text.Substring(place.Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                    SetPlace(game, id, value);
+            }
+            else if (text.StartsWith(controller, StringComparison.Ordinal))
+            {
+                if (int.TryParse(text.Substring(controller.Length).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                    game.BgController[id] = value;
+            }
+        }
+
+        private static void SetPlace(Game game, string id, int place)
+        {
+            game.Places[id] = place;
+            if (game.BgController.TryGetValue(id, out var player))
+                game.LastPlaced[player] = id;
+        }
+
+        /// <summary>Az Entity= érték melyik játékosé (a játékos-entitás száma vagy a neve); 0, ha egyiké sem.</summary>
+        private static int PlayerOf(Game game, string entity)
+        {
+            if (game.EntityPlayer.TryGetValue(entity, out var id))
+                return id;
+            foreach (var name in game.Names)
+            {
+                if (string.Equals(name.Value, entity, StringComparison.Ordinal))
+                    return name.Key;
+            }
+            return 0;
+        }
+
+        /// <summary>Befejezett Battlegrounds meccs: a saját hős és a helyezés. null, ha nem derül ki a helyezés.</summary>
+        private ParsedGame FinishBattlegrounds(Game game, DateTime end)
+        {
+            // a saját játékos az egyetlen valódi fiók (a másik a kocsma); ha ez nem dönt, a név alapján
+            var local = game.RealPlayers.Count == 1 ? game.RealPlayers.First() : FindLocalPlayer(game);
+            if (local == 0)
+                return null;
+
+            // a hős: a játékos mostani hőse; ha annak nincs helyezése (vagy még a hősválasztás előtti helykitöltő), az utoljára helyezést kapott saját hős
+            string hero = null;
+            if ((game.CurrentHero.TryGetValue(local, out var current) || game.HeroEntity.TryGetValue(local, out current)) && game.Places.ContainsKey(current))
+                hero = current;
+            if (hero == null && game.LastPlaced.TryGetValue(local, out var placed))
+                hero = placed;
+            if (hero == null || !game.Places.TryGetValue(hero, out var place) || place < 1 || place > 8)
+                return null;
+            game.BgCard.TryGetValue(hero, out var card);
+            game.BgName.TryGetValue(hero, out var heroName);
+            game.Names.TryGetValue(local, out var localName);
+            var duo = game.GameType.IndexOf("DUO", StringComparison.Ordinal) >= 0;
+            return new ParsedGame
+            {
+                StartStamp = game.StartStamp,
+                StartLocal = game.StartLocal,
+                EndLocal = end < game.StartLocal ? game.StartLocal : end,
+                GameType = game.GameType,
+                FormatType = game.FormatType ?? "",
+                Build = game.Build,
+                Result = place <= (duo ? 2 : 4) ? "win" : "loss",
+                First = null,
+                PlayerHero = card ?? "",
+                OpponentHero = "",
+                PlayerName = localName ?? "",
+                Placement = place,
+                HeroName = heroName ?? ""
+            };
+        }
+
         private ParsedGame Finish(Game game, DateTime end)
         {
+            if (IsBattlegrounds(game.GameType))
+                return FinishBattlegrounds(game, end);
             var local = FindLocalPlayer(game);
             if (local == 0 || string.IsNullOrEmpty(game.GameType))
                 return null;

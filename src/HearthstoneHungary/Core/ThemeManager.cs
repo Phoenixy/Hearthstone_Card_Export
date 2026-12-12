@@ -35,6 +35,14 @@ namespace HearthstoneHungary.Core
             ["InputBorder"] = "#FFABADB3",
             ["HshuGreen"] = "#FF137333",
             ["HshuOrange"] = "#FFB06000",
+            // Statisztika: győzelem / vereség (a weboldal pakli statisztikájának színei), halvány változatuk a kiemelt csempéhez
+            ["WinGreen"] = "#FF2E9E4F",
+            ["LossRed"] = "#FFD0473E",
+            ["WinTint"] = "#1F2E9E4F",
+            ["LossTint"] = "#1FD0473E",
+            ["RowBorder"] = "#40808696",
+            ["TileBackground"] = "#0A427FED",
+            ["ScrollThumb"] = "#80808696",
         };
 
         // A hearthstonehungary.hu sötét témájának színei (fekete háttér, #191919 dobozok, #5C5C5C keretek).
@@ -53,6 +61,13 @@ namespace HearthstoneHungary.Core
             ["InputBorder"] = "#FF5C5C5C",
             ["HshuGreen"] = "#FF81C995",
             ["HshuOrange"] = "#FFE8A33D",
+            ["WinGreen"] = "#FF4CC26F",
+            ["LossRed"] = "#FFE9695F",
+            ["WinTint"] = "#2E4CC26F",
+            ["LossTint"] = "#2EE9695F",
+            ["RowBorder"] = "#FF333333",
+            ["TileBackground"] = "#FF202020",
+            ["ScrollThumb"] = "#FF5C5C5C",
         };
 
         private static ImageBrush _lightImage;
@@ -101,6 +116,9 @@ namespace HearthstoneHungary.Core
                 Log.Warn("Nem sikerült beállítani a címsor színét: " + ex.Message);
             }
         }
+
+        /// <summary>Megjelenés kézi beállítása a képernyőképekhez (lásd PreviewRenderer).</summary>
+        internal static void ApplyForPreview(bool dark) => Apply(dark);
 
         // A téma váltásakor a Windows a General kategóriával jelez (WM_SETTINGCHANGE "ImmersiveColorSet").
         private static void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)

@@ -130,6 +130,7 @@ X-HSHU-Token: 3f9a...
 
 Az alkalmazás a játék `Power.log` naplójából olvassa ki a befejezett meccseket (lásd `Core/PowerLogParser.cs`, `Core/GameTracker.cs`),
 a paklit pedig a `Decks.log`-ból (a meccs előtti utolsó „Finding Game With Deck” / „Starting Arena Game With Deck” blokk).
+A rangot és a Battlegrounds ratinget a játék memóriájából olvassa (`Core/GameReader.cs`, `src/UnitySpy.HearthstoneLib/Extra/HshuMemory.cs`).
 
 ```
 POST /api/app/games.php
@@ -137,11 +138,18 @@ X-HSHU-Token: 3f9a...
 ```
 
 ```json
-{ "format": 1, "app_version": "3.5.0", "games": [ {
+{ "format": 2, "app_version": "5.0.0", "games": [ {
     "uid": "86f7…(40 hexa)", "played_at": "2026-11-24T15:13:34Z", "duration": 459,
     "game_type": "GT_RANKED", "format_type": "FT_STANDARD", "result": "loss", "first": false,
     "player_hero": "HERO_05", "opponent_hero": "HERO_01u",
-    "deck_id": 2777523599, "deck_name": "Pakli neve", "deckstring": "AAECAR8E…", "build": 255790 } ] }
+    "deck_id": 2777523599, "deck_name": "Pakli neve", "deckstring": "AAECAR8E…", "build": 255790,
+    "rank_before": 34, "legend_before": null, "rank_after": 33, "legend_after": null
+  }, {
+    "uid": "1c2d…(40 hexa)", "played_at": "2026-12-12T18:02:10Z", "duration": 1471,
+    "game_type": "GT_BATTLEGROUNDS", "hero": "TB_BaconShop_HERO_49_SKIN_A", "hero_name": "Pyrospike Millhouse",
+    "placement": 3, "rating_before": 6120, "rating_after": 6180, "build": 255790 } ],
+  "ranks": { "standard": { "rank": 33, "legend": null, "best": 36, "season": 150 }, "wild": { "rank": 51, "legend": 1204 },
+             "bg": { "rating": 6180 }, "bg_duo": { "rating": 4350 } } }
 ```
 
 ```json
@@ -150,15 +158,40 @@ X-HSHU-Token: 3f9a...
 
 - `uid`: a naplómappa neve + a meccs kezdésének időbélyege (SHA-1). Egy meccs felhasználónként csak egyszer kerül be (`duplicates`),
   ezért az alkalmazás újraküldi, amire nem kapott választ.
-- `game_type` / `format_type`: ahogy a napló kiírja. Csak a `GT_RANKED`, a `GT_CASUAL` és az aréna (`…ARENA…`, az Underground külön mód)
-  számít; a többi kimarad (`skipped`). Az alkalmazás ezeket el sem küldi.
+- `format`: 1 (a 4.x alkalmazások: csak Ranked, Casual, aréna, rangok nélkül) vagy 2 (5.0-tól: Battlegrounds meccsek, rangok, `ranks`).
+- `game_type` / `format_type`: ahogy a napló kiírja. Csak a `GT_RANKED`, a `GT_CASUAL`, az aréna (`…ARENA…`, az Underground külön mód)
+  és az értékelt Battlegrounds (`GT_BATTLEGROUNDS`, `GT_BATTLEGROUNDS_DUO`) számít; a többi kimarad (`skipped`). Az alkalmazás ezeket el sem küldi.
+- Rang (`rank_before` / `rank_after`, csak `GT_RANKED`, hiányozhat): 1 = Bronz 10 … 50 = Gyémánt 1, 51 = Legenda; Legendánál a
+  `legend_before` / `legend_after` a helyezés. A meccs utáni rangot a játék pár másodperccel a meccs vége után frissíti, az alkalmazás
+  addig vár a feltöltéssel (legfeljebb 2 percig).
+- Battlegrounds meccs: `hero` a hős kártyaazonosítója (megjelenésnél a megjelenésé; az oldal az alap hőshöz sorolja), `hero_name` a
+  naplóban látott név, `placement` a helyezés (1–8, Duosban a csapaté: 1–4), `rating_before` / `rating_after` a rating (hiányozhat).
+  A `format_type`, `result`, a hősök és a pakli mezői itt nincsenek.
+- `ranks` (hiányozhat): a rangok és ratingek pillanatnyi állása, formátumonként (`standard`, `wild`, `classic`, `twist`: `rank`, `legend`,
+  `best` = a szezon legjobb rangja, `season` = a játék szezonazonosítója; ha nincs meg, az oldal az év + hónapot használja) és
+  `bg` / `bg_duo` (`rating`). Ha meg van adva, a `games` üres is lehet. Ebből lesz a profil Névjegy fülén a „Hearthstone rangok” doboz és a Battlegrounds fülön a jelenlegi rating.
 - `result`: `win` / `loss` / `tie`. `first`: `true`, ha a játékos kezdett, `false`, ha érmével, `null`, ha nem derült ki.
 - `player_hero` / `opponent_hero`: a hősök kártyaazonosítója a meccs elején; az oldal ebből számolja a kasztot (`HERO_05…` → Hunter).
 - `deck_id`, `deck_name`, `deckstring`: a játékbeli pakli (hiányozhat). Az oldal a kód fő listájából lenyomatot számol
   (lapnevek + darabszámok), ezzel köthető a meccs az oldalra feltöltött paklihoz.
 - Kérésenként legfeljebb 50 meccs, felhasználónként naponta 300. A 60 napnál régebbi vagy jövőbeli meccs hibás adat (400).
 - Hibák: 400 `bad_games` (az alkalmazás nem küldi újra), 401 (leválasztott eszköz), 403 `no_access`, 426 (ismeretlen `format`), 429.
-- Tárolás: `jsweb_app_games` tábla.
+- Tárolás: `jsweb_app_games` (a rang mezőkkel), `jsweb_app_bg_games` (Battlegrounds meccsek), `jsweb_app_ranks` (rangok és ratingek állása).
+- Megjelenítés: a profil Battlegrounds füle (`/profile/<név>/battlegrounds`, `…/duos`, `…/solo/30`) és a Névjegy fül rang doboza; mindkettő
+  alapból csak a tulajdonosnak látszik, a profil Gyűjtemény fülén, az alkalmazás beállításainál tehető nyilvánossá
+  (`jsweb_app_settings.bg_public`, `rank_public`).
+
+### Battlegrounds hősök (`/api/app/bg_heroes.php`)
+
+`GET`, token nélkül (nyilvános adat). A hősök neve és a megjelenések (skinek) alap hőse, hogy az alkalmazás statisztikájában egy hős
+minden megjelenése egy sorba kerüljön. Az oldal naponta frissíti a HearthstoneJSON-ból (`jsweb_bg_heroes`).
+
+```json
+{ "ok": true, "heroes": { "TB_BaconShop_HERO_49": "Millhouse Manastorm" }, "skins": { "TB_BaconShop_HERO_49_SKIN_A": "TB_BaconShop_HERO_49" } }
+```
+
+Az alkalmazás hetente kéri le (vagy ha ismeretlen hőst lát, legfeljebb naponta), és helyben tárolja (`bg_heroes.json`). Ha nem érhető el,
+a naplóban látott név és azonosító marad.
 
 ### Hírek (`/api/app/news.php`)
 
@@ -231,8 +264,9 @@ Sikeres válasz:
 
 A hearthstonehungary.hu kódjában:
 
-- `api/app/collection.php`: feltöltés. `api/app/link.php`: összekötés és leválasztás. `api/app/deck.php`: pakli küldése. `api/app/games.php`: meccsek. `api/app/news.php`: hírek.
+- `api/app/collection.php`: feltöltés. `api/app/link.php`: összekötés és leválasztás. `api/app/deck.php`: pakli küldése. `api/app/games.php`: meccsek. `api/app/bg_heroes.php`: Battlegrounds hősök. `api/app/news.php`: hírek.
 - `function/app_function.php`: eszközök és tokenek, összekötési kérések, kártyaazonosító → dbfId, a gyűjtemény mentése.
+- `function/app_bg_function.php`: Battlegrounds meccsek és rangok mentése, a hősök listája, a profil Battlegrounds füle és a rang doboz.
 - `modules/app_box.php`: az összekötött eszközök a profil Gyűjtemény fülén. `modules/app.php`: a `/app` leírás és a
   `/app/connect/<kód>` jóváhagyó oldal (a POST-ot a `modules/h_404.php` dolgozza fel, mielőtt bármi kiíródna).
 

@@ -19,6 +19,9 @@ namespace HearthstoneHungary
         /// <summary>Ilyen gyakran nézzük, fut-e a Hearthstone.</summary>
         private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(20);
 
+        /// <summary>Battlegrounds meccs alatt és közvetlenül utána ilyen gyakran nézzük a naplót és a meccs utáni ratinget (lásd GameTracker.NeedsFastPoll).</summary>
+        private static readonly TimeSpan FastInterval = TimeSpan.FromSeconds(3);
+
         /// <summary>Futó játéknál ilyen gyakran olvassuk ki a gyűjteményt (és töltjük fel, ha változott).</summary>
         private static readonly TimeSpan AutoSyncInterval = TimeSpan.FromMinutes(2);
 
@@ -33,6 +36,9 @@ namespace HearthstoneHungary
         private RegisteredWaitHandle _showWait;
         private Forms.NotifyIcon _trayIcon;
         private DispatcherTimer _timer;
+        private DispatcherTimer _fastTimer;
+        private bool _fastRunning;
+        private string _installDir;
         private MainWindow _window;
         private bool _tickRunning;
         private bool _exiting;
@@ -62,6 +68,14 @@ namespace HearthstoneHungary
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+
+            // Fejlesztői kapcsoló: képernyőképek az ablakról mintaadatokkal, utána kilépés (a GitHub Actions használja).
+            var previewDir = PreviewRenderer.DirectoryFromArgs(e.Args);
+            if (previewDir != null)
+            {
+                RunPreview(previewDir);
+                return;
+            }
 
             // Egyszerre csak egy példány fut; a második csak előhozza az elsőt.
             _mutex = new Mutex(true, MutexName, out var createdNew);
@@ -108,11 +122,28 @@ namespace HearthstoneHungary
             _timer = new DispatcherTimer { Interval = TickInterval };
             _timer.Tick += async (sender, args) => await TickAsync();
             _timer.Start();
+            _fastTimer = new DispatcherTimer { Interval = FastInterval };
+            _fastTimer.Tick += async (sender, args) => await FastTickAsync();
 
             if (!e.Args.Contains(WindowsStartup.MinimizedArg, StringComparer.OrdinalIgnoreCase))
                 ShowMainWindow();
 
             Dispatcher.BeginInvoke(new Action(async () => await TickAsync()), DispatcherPriority.Background);
+        }
+
+        /// <summary>Az ablak képeinek elkészítése a megadott mappába. Nem indul időzítő, tálcaikon és hálózati forgalom.</summary>
+        private void RunPreview(string directory)
+        {
+            Settings = AppSettings.Load();
+            Reader = new GameReader();
+            Sync = new CollectionSync(Settings, Reader);
+            Updater = new AppUpdater(Settings);
+            News = new NewsWatcher(Settings);
+            Decks = new DeckTracker(Settings);
+            Games = new GameTracker(Settings);
+            var exitCode = PreviewRenderer.Run(this, directory);
+            _exiting = true;
+            Shutdown(exitCode);
         }
 
         private async Task TickAsync()
@@ -148,9 +179,24 @@ namespace HearthstoneHungary
                 // A lejátszott meccsek a Power.log-ból. Akkor is megnézzük, ha a játék már nem fut: a bezárás előtti utolsó meccs így sem vész el.
                 if (Settings.TrackGames)
                 {
-                    await Task.Run(() => Games.Refresh(installDir));
+                    _installDir = installDir ?? _installDir;
+                    await Task.Run(() =>
+                    {
+                        Games.Refresh(installDir);
+                        // a rangok és a Battlegrounds rating a játék memóriájából (a meccsek előtte / utána értékeihez)
+                        if (state == GameState.Ready)
+                            Games.Sample(Reader);
+                    });
                     await Games.UploadPendingAsync();
+
+                    // a Battlegrounds hősök neve a statisztikához (hetente, vagy ha új hős jelent meg)
+                    var heroes = Games.Games.Where(g => GameInfo.IsBattlegrounds(g.GameType)).Select(g => g.PlayerHero).ToList();
+                    if (heroes.Count > 0 && Games.Heroes.IsRefreshDue(heroes) && await Games.Heroes.RefreshAsync())
+                        Games.NotifyChanged();
                 }
+                var fast = Settings.TrackGames && state != GameState.NotRunning && Games.NeedsFastPoll;
+                if (fast != _fastTimer.IsEnabled)
+                    _fastTimer.IsEnabled = fast;
 
                 if (Settings.NewsNotifications && News.IsCheckDue)
                     await News.CheckAsync();
@@ -172,6 +218,41 @@ namespace HearthstoneHungary
             finally
             {
                 _tickRunning = false;
+            }
+        }
+
+        /// <summary>
+        /// Battlegrounds meccs alatt és közvetlenül utána: a napló új sorai és a meccs utáni rating pár másodpercenként, mert a rating
+        /// csak a meccs végi képernyőn olvasható ki biztosan. Magától leáll, amikor már nincs rá szükség.
+        /// </summary>
+        private async Task FastTickAsync()
+        {
+            if (_exiting || !Settings.TrackGames || _lastGameState == GameState.NotRunning || !Games.NeedsFastPoll)
+            {
+                _fastTimer.Stop();
+                return;
+            }
+            // a rendes kör ugyanezt elvégzi; egyszerre csak az egyik fusson
+            if (_tickRunning || _fastRunning)
+                return;
+            _fastRunning = true;
+            try
+            {
+                var installDir = _installDir;
+                await Task.Run(() =>
+                {
+                    Games.Refresh(installDir);
+                    Games.PollBattlegrounds(Reader);
+                });
+                await Games.UploadPendingAsync();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Hiba a Battlegrounds meccs követésében: " + ex);
+            }
+            finally
+            {
+                _fastRunning = false;
             }
         }
 
@@ -282,6 +363,7 @@ namespace HearthstoneHungary
             _exiting = true;
             Log.Info("Kilépés.");
             _timer?.Stop();
+            _fastTimer?.Stop();
             _showWait?.Unregister(null);
             ThemeManager.Shutdown();
             if (_trayIcon != null)

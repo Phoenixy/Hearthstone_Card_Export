@@ -19,6 +19,10 @@ namespace HearthstoneHungary.Core
     ///   I 16:13:09.7026166 ### Pakli neve
     ///   I 16:13:09.7026166 # Deck ID: 2777523599
     ///   I 16:13:09.7026166 AAECAR8E…
+    ///
+    /// A rangsorolt meccsekhez a rangot, a Battlegrounds meccsekhez a ratinget a játék memóriájából olvassuk (lásd <see cref="Sample"/>):
+    /// a meccs előtti érték a meccs vége előtti utolsó olvasás, a meccs utánit a játék pár másodperccel a meccs vége után frissíti,
+    /// ezért a meccs addig nem megy fel (<see cref="GameRecord.AwaitingAfter"/>). Ha nem sikerül kiolvasni, a meccs e nélkül megy fel.
     /// </summary>
     internal sealed class GameTracker
     {
@@ -30,6 +34,24 @@ namespace HearthstoneHungary.Core
         /// <summary>Ennél régebbi meccset az oldal már nem fogad el, ezért fel sem küldjük.</summary>
         private static readonly TimeSpan MaxUploadAge = TimeSpan.FromDays(30);
         private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(5);
+
+        /// <summary>Ennyi olvasást tartunk meg (20 másodpercenként egy): ebből kerül ki a meccs előtti állapot.</summary>
+        private const int MaxSnapshots = 12;
+
+        /// <summary>Csak a most véget ért meccsnél várunk a meccs utáni értékre (egy régi napló beolvasásakor nem).</summary>
+        private static readonly TimeSpan AwaitWindow = TimeSpan.FromMinutes(2);
+
+        /// <summary>A meccs vége után legalább ennyivel készült olvasásból vesszük a meccs utáni rangot, hogy a játék már frissíthesse.</summary>
+        private static readonly TimeSpan RankDelay = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan RankGiveUp = TimeSpan.FromMinutes(2);
+
+        /// <summary>A meccs végi képernyőn ennyi ideig keressük a Battlegrounds meccs utáni ratinget (sűrű lekérdezéssel).</summary>
+        private static readonly TimeSpan BgFastPoll = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan BgCacheDelay = TimeSpan.FromSeconds(8);
+        private static readonly TimeSpan BgGiveUp = TimeSpan.FromMinutes(3);
+
+        /// <summary>Ha nincs feltöltendő meccs, a rangok változását legfeljebb ilyen gyakran küldjük fel.</summary>
+        private static readonly TimeSpan RanksOnlyInterval = TimeSpan.FromMinutes(2);
 
         private static readonly Regex FolderStamp = new Regex(@"(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})", RegexOptions.Compiled);
         private static readonly Regex DeckLine = new Regex(@"^[A-Z] (\d{1,2}:\d{2}:\d{2}(?:\.\d+)?) (.*)$", RegexOptions.Compiled);
@@ -45,6 +67,14 @@ namespace HearthstoneHungary.Core
         private DateTime _nextUploadUtc = DateTime.MinValue;
         private int _uploading;
 
+        // A memóriából olvasott rangok és ratingek: a legutóbbi olvasások (a legújabb a végén), és minden eddig látott érték összefésülve.
+        private readonly List<LiveSnapshot> _snapshots = new List<LiveSnapshot>();
+        private readonly LiveSnapshot _known = new LiveSnapshot();
+        private string _uploadedRanksKey;
+        private DateTime _nextRanksUploadUtc = DateTime.MinValue;
+        private volatile bool _bgInProgress;
+        private long _fastPollUntilTicks;
+
         public GameTracker(AppSettings settings)
         {
             _settings = settings;
@@ -58,6 +88,34 @@ namespace HearthstoneHungary.Core
         public List<GameRecord> Games => _store.Snapshot();
 
         public int PendingCount => _store.PendingCount;
+
+        /// <summary>A megjelenítés frissítése, ha a meccseken kívül változott valami (pl. megjöttek a hősök nevei).</summary>
+        public void NotifyChanged() => Changed?.Invoke();
+
+        /// <summary>A Battlegrounds hősök neve (a statisztika táblázatához).</summary>
+        public BgHeroes Heroes { get; } = BgHeroes.Load();
+
+        /// <summary>
+        /// Battlegrounds meccs megy, vagy most ért véget és a meccs utáni ratingre várunk: ilyenkor a naplót és a ratinget pár másodpercenként
+        /// nézzük (<see cref="Refresh"/> + <see cref="PollBattlegrounds"/>), mert a rating csak a meccs végi képernyőn olvasható ki biztosan.
+        /// </summary>
+        public bool NeedsFastPoll => _bgInProgress || DateTime.UtcNow.Ticks < Interlocked.Read(ref _fastPollUntilTicks);
+
+        /// <summary>A legutóbb kiolvasott rang a formátumban ("standard", "wild", …), vagy null.</summary>
+        public RankValue KnownRank(string formatKey)
+        {
+            if (formatKey == null)
+                return null;
+            lock (_lock)
+                return _known.Ranks.TryGetValue(formatKey, out var rank) ? rank : null;
+        }
+
+        /// <summary>A legutóbb kiolvasott Battlegrounds rating (egyéni vagy Duos), vagy null.</summary>
+        public int? KnownBgRating(bool duos)
+        {
+            lock (_lock)
+                return duos ? _known.BgDuosRating : _known.BgRating;
+        }
 
         /// <summary>A Power.log új sorainak feldolgozása. Háttérszálon hívandó (fájlt olvas).</summary>
         /// <param name="installDir">A futó játék mappája; ha null, a legutóbb ismert mappát használjuk (a játék bezárása előtti utolsó meccshez).</param>
@@ -91,6 +149,7 @@ namespace HearthstoneHungary.Core
                         if (parsed != null && Record(parsed, logDir))
                             added++;
                     }
+                    _bgInProgress = _parser.InGame && GameInfo.IsBattlegrounds(_parser.CurrentGameType);
                     if (added > 0)
                         Changed?.Invoke();
                 }
@@ -99,6 +158,112 @@ namespace HearthstoneHungary.Core
                     Log.Warn("Hiba a Power.log olvasásakor: " + ex.Message);
                 }
             }
+        }
+
+        /// <summary>
+        /// A rangok és a Battlegrounds rating kiolvasása a játékból (futó játéknál, minden körben), és a rájuk váró meccsek lezárása.
+        /// Háttérszálon hívandó, a <see cref="Refresh"/> után.
+        /// </summary>
+        public void Sample(GameReader reader)
+        {
+            bool inRankedGame;
+            lock (_lock)
+                inRankedGame = _parser != null && _parser.InGame && _parser.CurrentGameType == "GT_RANKED";
+            var snapshot = reader.ReadLive(inRankedGame);
+            lock (_lock)
+            {
+                if (snapshot != null)
+                {
+                    _snapshots.Add(snapshot);
+                    if (_snapshots.Count > MaxSnapshots)
+                        _snapshots.RemoveAt(0);
+                    foreach (var rank in snapshot.Ranks)
+                        _known.Ranks[rank.Key] = rank.Value;
+                    _known.BgRating = snapshot.BgRating ?? _known.BgRating;
+                    _known.BgDuosRating = snapshot.BgDuosRating ?? _known.BgDuosRating;
+                    _known.TakenUtc = snapshot.TakenUtc;
+                }
+                FinishAwaiting(snapshot);
+            }
+        }
+
+        /// <summary>A meccs végi képernyőn a Battlegrounds meccs utáni rating. Háttérszálon hívandó, sűrűn, amíg a <see cref="NeedsFastPoll"/> igaz.</summary>
+        public void PollBattlegrounds(GameReader reader)
+        {
+            GameRecord game;
+            lock (_lock)
+                game = _store.Awaiting().Where(g => GameInfo.IsBattlegrounds(g.GameType) && DateTime.UtcNow - g.EndedUtc < BgFastPoll)
+                    .OrderByDescending(g => g.StartedUtc).FirstOrDefault();
+            if (game == null)
+                return;
+            var rating = reader.ReadBgNewRating();
+            if (rating == null)
+                return;
+            lock (_lock)
+            {
+                if (!game.AwaitingAfter)
+                    return;
+                game.RatingAfter = rating;
+                game.AwaitingAfter = false;
+                Interlocked.Exchange(ref _fastPollUntilTicks, 0);
+                _store.SaveChanges();
+                Log.Info($"Battlegrounds rating a meccs után: {rating}" + (game.RatingBefore != null ? $" ({rating - game.RatingBefore:+0;-0;0})" : "") + ".");
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>A meccs utáni rangra / ratingre váró meccsek lezárása: megjött az érték, vagy letelt a várakozás. A zár alatt hívandó.</summary>
+        private void FinishAwaiting(LiveSnapshot snapshot)
+        {
+            var now = DateTime.UtcNow;
+            var changed = false;
+            foreach (var game in _store.Awaiting())
+            {
+                var age = now - game.EndedUtc;
+                if (GameInfo.IsBattlegrounds(game.GameType))
+                {
+                    // ha a meccs végi képernyőről nem sikerült: a játék a Battlegrounds előcsarnokba visszatérve frissíti a ratinget
+                    var rating = snapshot == null ? null : GameInfo.IsDuos(game.GameType) ? snapshot.BgDuosRating : snapshot.BgRating;
+                    if (rating != null && game.RatingBefore != null && rating != game.RatingBefore && snapshot.TakenUtc >= game.EndedUtc + BgCacheDelay)
+                        game.RatingAfter = rating;
+                    else if (age < BgGiveUp)
+                        continue;
+                }
+                else
+                {
+                    var key = GameInfo.FormatKey(game.FormatType);
+                    if (snapshot != null && snapshot.RanksAreLive && key != null && snapshot.TakenUtc >= game.EndedUtc + RankDelay
+                        && snapshot.Ranks.TryGetValue(key, out var rank))
+                    {
+                        game.RankAfter = rank.Rank;
+                        game.LegendAfter = rank.Legend > 0 ? rank.Legend : (int?)null;
+                    }
+                    else if (age < RankGiveUp)
+                    {
+                        continue;
+                    }
+                }
+                game.AwaitingAfter = false;
+                changed = true;
+            }
+            if (changed)
+            {
+                _store.SaveChanges();
+                Changed?.Invoke();
+            }
+        }
+
+        /// <summary>A meccs vége előtti utolsó olvasás (a meccs alatt a játék még a meccs előtti rangot és ratinget tárolja); null, ha nincs ilyen.</summary>
+        private LiveSnapshot SnapshotBefore(GameRecord game)
+        {
+            var limit = game.EndedUtc.AddSeconds(-1);
+            var oldest = game.StartedUtc.AddMinutes(-10);
+            for (var i = _snapshots.Count - 1; i >= 0; i--)
+            {
+                if (_snapshots[i].TakenUtc <= limit)
+                    return _snapshots[i].TakenUtc >= oldest ? _snapshots[i] : null;
+            }
+            return null;
         }
 
         /// <summary>A fájl új, teljes sorai az előző olvasás óta (a félig kiírt utolsó sor a következő körre marad).</summary>
@@ -154,7 +319,9 @@ namespace HearthstoneHungary.Core
             if (_store.Contains(uid))
                 return false;
 
-            var deck = FindDeck(logDir, parsed.StartLocal);
+            var battlegrounds = GameInfo.IsBattlegrounds(parsed.GameType);
+            // a Battlegrounds meccshez nem tartozik pakli (a Decks.log utolsó paklija egy korábbi meccsé)
+            var deck = battlegrounds ? null : FindDeck(logDir, parsed.StartLocal);
             var game = new GameRecord
             {
                 Uid = uid,
@@ -170,14 +337,46 @@ namespace HearthstoneHungary.Core
                 DeckName = deck?.Name ?? "",
                 Deckstring = deck?.Deckstring ?? "",
                 Build = parsed.Build,
+                Placement = parsed.Placement,
+                HeroName = parsed.HeroName ?? "",
                 // a nagyon régi meccs (pl. egy régi napló első beolvasása) csak a helyi listába kerül
                 Uploaded = DateTime.Now - parsed.StartLocal > MaxUploadAge
             };
+
+            // A meccs előtti rang / rating, és hogy várunk-e a meccs utánira (csak a most véget ért meccsnél van értelme).
+            var before = SnapshotBefore(game);
+            var sinceEnd = DateTime.UtcNow - game.EndedUtc;
+            var justEnded = !game.Uploaded && sinceEnd < AwaitWindow && sinceEnd > TimeSpan.FromMinutes(-1);
+            if (battlegrounds)
+            {
+                game.RatingBefore = GameInfo.IsDuos(game.GameType) ? before?.BgDuosRating : before?.BgRating;
+                game.AwaitingAfter = justEnded;
+                if (justEnded)
+                    Interlocked.Exchange(ref _fastPollUntilTicks, (game.EndedUtc + BgFastPoll).Ticks);
+            }
+            else if (game.GameType == "GT_RANKED")
+            {
+                var key = GameInfo.FormatKey(game.FormatType);
+                if (before != null && key != null && before.Ranks.TryGetValue(key, out var rank))
+                {
+                    game.RankBefore = rank.Rank;
+                    game.LegendBefore = rank.Legend > 0 ? rank.Legend : (int?)null;
+                }
+                // a meccs utáni rang csak akkor jön meg, ha a rangok a meccseken kívül is olvashatók
+                game.AwaitingAfter = justEnded && key != null && _snapshots.Count > 0 && _snapshots[_snapshots.Count - 1].RanksAreLive;
+            }
+
             if (!_store.Add(game))
                 return false;
-            Log.Info($"Meccs rögzítve: {GameInfo.ModeName(game.GameType, game.FormatType)}, {GameInfo.ResultName(game.Result)}, "
-                + $"{GameInfo.HeroClass(game.PlayerHero)} – {GameInfo.HeroClass(game.OpponentHero)}"
-                + (game.Deckstring.Length > 0 ? $", pakli: {(game.DeckName.Length > 0 ? game.DeckName : "névtelen")}" : ", pakli nélkül"));
+            if (battlegrounds)
+                Log.Info($"Meccs rögzítve: {GameInfo.ModeName(game.GameType, game.FormatType)}, {game.Placement}. hely, hős: "
+                    + (game.HeroName.Length > 0 ? game.HeroName : game.PlayerHero)
+                    + (game.RatingBefore != null ? $", rating előtte: {game.RatingBefore}" : ", a rating nem volt kiolvasható"));
+            else
+                Log.Info($"Meccs rögzítve: {GameInfo.ModeName(game.GameType, game.FormatType)}, {GameInfo.ResultName(game.Result)}, "
+                    + $"{GameInfo.HeroClass(game.PlayerHero)} – {GameInfo.HeroClass(game.OpponentHero)}"
+                    + (game.Deckstring.Length > 0 ? $", pakli: {(game.DeckName.Length > 0 ? game.DeckName : "névtelen")}" : ", pakli nélkül")
+                    + (game.RankBefore != null ? ", rang: " + GameInfo.RankName(game.RankBefore, game.LegendBefore) : ""));
             return true;
         }
 
@@ -274,7 +473,22 @@ namespace HearthstoneHungary.Core
         /// <summary>A még fel nem töltött meccsek elküldése, ha az alkalmazás össze van kötve. Hiba után pár percig nem próbálkozik újra.</summary>
         public async Task UploadPendingAsync()
         {
-            if (DateTime.UtcNow < _nextUploadUtc || _store.PendingCount == 0)
+            if (DateTime.UtcNow < _nextUploadUtc)
+                return;
+            var hasGames = _store.HasUploadable;
+            string ranksKey = null;
+            Newtonsoft.Json.Linq.JObject ranks = null;
+            lock (_lock)
+            {
+                // A rangok és ratingek állása a meccsekkel együtt megy fel; meccs nélkül akkor, ha változott (és épp nem várunk meccs utáni értékre).
+                if (!_known.IsEmpty && _known.Key != _uploadedRanksKey && _store.Awaiting().Count == 0
+                    && (hasGames || DateTime.UtcNow >= _nextRanksUploadUtc))
+                {
+                    ranks = HshuApiClient.RanksJson(_known);
+                    ranksKey = _known.Key;
+                }
+            }
+            if (!hasGames && ranks == null)
                 return;
             var token = TokenStore.Unprotect(_settings.ProtectedToken);
             if (token == null)
@@ -286,22 +500,27 @@ namespace HearthstoneHungary.Core
                 while (true)
                 {
                     var batch = _store.Pending(UploadBatch);
-                    if (batch.Count == 0)
+                    if (batch.Count == 0 && ranks == null)
                         break;
-                    var result = await HshuApiClient.UploadGamesAsync(token, batch);
-                    if (result.Status == ApiStatus.Ok)
+                    var result = await HshuApiClient.UploadGamesAsync(token, batch, ranks);
+                    if (result.Status == ApiStatus.Ok || result.Status == ApiStatus.BadRequest)
                     {
-                        _store.MarkUploaded(batch);
-                        Log.Info($"Meccsek feltöltve: {batch.Count}.");
-                        Changed?.Invoke();
-                        continue;
-                    }
-                    if (result.Status == ApiStatus.BadRequest)
-                    {
-                        // hibásnak ítélt adat: újraküldve sem menne át, ezért nem próbáljuk tovább (a helyi listában megmarad)
-                        _store.MarkUploaded(batch);
-                        Log.Warn($"A szerver nem fogadta el a meccseket ({batch.Count}): {result.Message}");
-                        Changed?.Invoke();
+                        if (ranks != null)
+                        {
+                            _uploadedRanksKey = ranksKey;
+                            _nextRanksUploadUtc = DateTime.UtcNow + RanksOnlyInterval;
+                            ranks = null;
+                        }
+                        if (result.Status == ApiStatus.Ok)
+                            Log.Info(batch.Count > 0 ? $"Meccsek feltöltve: {batch.Count}." : "A rangok állása feltöltve.");
+                        else
+                            // hibásnak ítélt adat: újraküldve sem menne át, ezért nem próbáljuk tovább (a helyi listában megmarad)
+                            Log.Warn($"A szerver nem fogadta el a meccseket ({batch.Count}): {result.Message}");
+                        if (batch.Count > 0)
+                        {
+                            _store.MarkUploaded(batch);
+                            Changed?.Invoke();
+                        }
                         continue;
                     }
                     // leválasztott eszköz (ezt az összekötés ellenőrzése kezeli), hálózati vagy szerverhiba: később újra

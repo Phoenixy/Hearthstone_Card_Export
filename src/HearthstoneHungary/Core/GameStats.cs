@@ -133,7 +133,8 @@ namespace HearthstoneHungary.Core
     /// <summary>A rögzített meccsek összesítése a Statisztika fülhöz: szűrés (mód, időszak), paklik, ellenfelek, legutóbbi meccsek.</summary>
     internal static class GameStats
     {
-        public const string AllModes = "Minden mód";
+        /// <summary>A szűrő első eleme: minden Ranked, Casual és aréna meccs együtt (a Battlegrounds külön nézet).</summary>
+        public const string AllModes = "Hearthstone és Aréna";
 
         /// <summary>A helyezések színei a zöldtől (1.) a pirosig (8.), mint a weboldal Battlegrounds statisztikájában.</summary>
         private static readonly Brush[] PlaceBrushes =
@@ -157,8 +158,8 @@ namespace HearthstoneHungary.Core
         private static readonly Brush UnknownBrush = Frozen("#808696");
 
         /// <summary>
-        /// A módok a szűrőhöz: elöl a „Minden mód” (ha van nem Battlegrounds meccs), utána a játszott módok (a legtöbbet játszott elöl).
-        /// A Battlegrounds külön nézet (ott helyezés van, nem győzelem és vereség), ezért a „Minden mód”-ban nincs benne.
+        /// A módok a szűrőhöz: elöl a „Hearthstone és Aréna” (ha van nem Battlegrounds meccs), utána a játszott módok (a legtöbbet játszott elöl).
+        /// A Battlegrounds külön nézet (ott helyezés van, nem győzelem és vereség), ezért az összesítésben nincs benne.
         /// </summary>
         public static List<string> Modes(IEnumerable<GameRecord> games)
         {

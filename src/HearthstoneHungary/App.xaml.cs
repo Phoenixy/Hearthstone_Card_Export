@@ -63,6 +63,14 @@ namespace HearthstoneHungary
         {
             base.OnStartup(e);
 
+            // Fejlesztői kapcsoló: képernyőképek az ablakról mintaadatokkal, utána kilépés (a GitHub Actions használja).
+            var previewDir = PreviewRenderer.DirectoryFromArgs(e.Args);
+            if (previewDir != null)
+            {
+                RunPreview(previewDir);
+                return;
+            }
+
             // Egyszerre csak egy példány fut; a második csak előhozza az elsőt.
             _mutex = new Mutex(true, MutexName, out var createdNew);
             _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
@@ -113,6 +121,21 @@ namespace HearthstoneHungary
                 ShowMainWindow();
 
             Dispatcher.BeginInvoke(new Action(async () => await TickAsync()), DispatcherPriority.Background);
+        }
+
+        /// <summary>Az ablak képeinek elkészítése a megadott mappába. Nem indul időzítő, tálcaikon és hálózati forgalom.</summary>
+        private void RunPreview(string directory)
+        {
+            Settings = AppSettings.Load();
+            Reader = new GameReader();
+            Sync = new CollectionSync(Settings, Reader);
+            Updater = new AppUpdater(Settings);
+            News = new NewsWatcher(Settings);
+            Decks = new DeckTracker(Settings);
+            Games = new GameTracker(Settings);
+            var exitCode = PreviewRenderer.Run(this, directory);
+            _exiting = true;
+            Shutdown(exitCode);
         }
 
         private async Task TickAsync()

@@ -12,8 +12,6 @@ namespace HearthstoneHungary
         private const string NoDecksText = "Még nem láttam paklit. Indíts el egy meccset a Hearthstone-ban, és a paklid megjelenik itt. (Ha most telepítetted az alkalmazást, előbb indítsd újra a játékot.)";
 
         private const string NoGamesText = "Még nincs rögzített meccs. Játssz egy Ranked, Casual vagy aréna meccset, és az eredménye megjelenik itt. (Ha most telepítetted az alkalmazást, előbb indítsd újra a játékot.)";
-        private const int MaxStatsModes = 4;
-        private const int MaxRecentGames = 4;
 
         private readonly App _app;
         private bool _initializing = true;
@@ -51,6 +49,7 @@ namespace HearthstoneHungary
                 ThemeManager.Changed -= OnThemeChanged;
             };
 
+            InitStatsUi();
             RefreshGameUi();
             RefreshSyncUi();
             RefreshUpdateUi();
@@ -203,45 +202,6 @@ namespace HearthstoneHungary
                 DeckStatusText.Text = _deckMessage;
                 RefreshSyncUi();
             }
-        }
-
-        /// <summary>A Statisztika fül: módonként a győzelmek és vereségek, alatta a legutóbbi meccsek.</summary>
-        private void RefreshStatsUi()
-        {
-            var games = _app.Games.Games;
-            var tracking = _app.Settings.TrackGames;
-            if (games.Count == 0)
-            {
-                StatsSummaryText.Text = tracking ? NoGamesText : "A statisztikák mentése ki van kapcsolva (Beállítások fül).";
-                StatsRecentTitle.Visibility = StatsRecentText.Visibility = Visibility.Collapsed;
-                StatsStatusText.Text = "";
-                return;
-            }
-
-            // módonként egy sor; a legtöbbet játszott mód elöl
-            var summary = games
-                .GroupBy(g => GameInfo.ModeName(g.GameType, g.FormatType))
-                .OrderByDescending(g => g.Count())
-                .Take(MaxStatsModes)
-                .Select(g =>
-                {
-                    var wins = g.Count(x => x.Result == "win");
-                    var losses = g.Count(x => x.Result == "loss");
-                    var rate = wins + losses > 0 ? $" ({Math.Round(100.0 * wins / (wins + losses))}%)" : "";
-                    return $"{g.Key}: {wins} győzelem, {losses} vereség{rate}";
-                });
-            StatsSummaryText.Text = string.Join(Environment.NewLine, summary);
-
-            StatsRecentTitle.Visibility = StatsRecentText.Visibility = Visibility.Visible;
-            StatsRecentText.Text = string.Join(Environment.NewLine, games.Take(MaxRecentGames).Select(g =>
-                $"{g.StartedUtc.ToLocalTime():MM.dd. HH:mm} · {GameInfo.ResultName(g.Result)} · {GameInfo.HeroClass(g.PlayerHero)} – {GameInfo.HeroClass(g.OpponentHero)}"
-                + (string.IsNullOrEmpty(g.DeckName) ? "" : " · " + g.DeckName)));
-
-            var pending = _app.Games.PendingCount;
-            StatsStatusText.Text = !tracking ? "A statisztikák mentése ki van kapcsolva (Beállítások fül)."
-                : !_app.Sync.IsLinked ? "A meccsek csak ezen a gépen vannak meg. Kösd össze az alkalmazást a Hearthstone Hungary profiloddal, és feltöltődnek."
-                : pending > 0 ? $"{pending} meccs feltöltésre vár."
-                : "Minden meccs fel van töltve a Hearthstone Hungary profilodba.";
         }
 
         private void RefreshUpdateUi()

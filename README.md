@@ -14,8 +14,8 @@ hearthstonehungary.hu profile. Primarily for Hungarian players.*
 1. Töltsd le a telepítőt: **[HearthstoneHungary-Setup.exe](https://github.com/Phoenixy/Hearthstone_Card_Export/releases/latest/download/HearthstoneHungary-Setup.exe)**
 2. Futtasd a fájlt, és kövesd a telepítő lépéseit (nem kér rendszergazdai jogot, a `%LocalAppData%\HearthstoneHungary` mappába települ, és a Start menüben is megjelenik).
    Ha az első indításkor a Windows figyelmeztet („A Windows megvédte a számítógépet”): *További információ → Futtatás mindenképp*.
-   A kiadások digitálisan aláírtak (lásd lent a [Code signing policy](CODE_SIGNING.md) részt); az új aláírásnak a Windows szemében
-   eleinte még nincs „hírneve”, ezért ez a figyelmeztetés az első időkben még megjelenhet.
+   A figyelmeztetés azért jelenik meg, mert a program nincs digitálisan aláírva. A forráskód nyílt, és minden kiadást a GitHub
+   fordít le ebből a repóból (lásd az *Actions* fület).
 
 *(Hordozható, telepítés nélküli változat is elérhető a Release-eknél: `HearthstoneHungary.zip`.)*
 
@@ -31,7 +31,8 @@ az első alkalommal indítsd újra a játékot, és indíts el egy meccset). A �
 létrejön a profilodban, a „Megnyitás a pakli készítőben” gombbal előbb átnézheted és módosíthatod.
 
 **Statisztika:** az alkalmazás a játék naplójából (Power.log) rögzíti a Ranked, Casual és aréna meccseid eredményét a paklival és
-a két kaszttal együtt, és feltölti a profilodba. A Statisztika fülön látod az összesítést és a legutóbbi meccseket (kikapcsolható).
+a két kaszttal együtt, és feltölti a profilodba (kikapcsolható). A Statisztika fülön játékmódra és időszakra szűrve látod a nyerési
+arányodat, paklinként és ellenfél kasztonként táblázatban a mérleget, és a legutóbbi meccseket.
 
 **Hírek:** ha új cikk jelenik meg a Hearthstone Hungary-n, tálcaértesítést kapsz (kikapcsolható).
 
@@ -61,6 +62,10 @@ az *Artifacts* résznél letölthető. Helyben (Windows, .NET SDK vagy Visual St
 
     dotnet build src\HearthstoneHungary\HearthstoneHungary.csproj
 
+Képernyőképek: a `HearthstoneHungary.exe --render-preview <mappa>` mintaadatokkal lerajzolja az ablak füleit világos és sötét
+megjelenésben, és PNG-be menti. A GitHub Actions minden fordításnál lefuttatja, a képek a futás oldalán a `preview` nevű
+artifactban vannak, így a felület változásai Windows nélkül is megnézhetők.
+
 Fontos:
 - **AnyCPU, Prefer32Bit nélkül.** A Hearthstone 64 bites, a memóriáját csak 64 bites folyamat tudja olvasni.
 - Ha egy Hearthstone frissítés után nem olvasható a gyűjtemény, előbb a memóriaolvasót kell frissíteni:
@@ -76,10 +81,14 @@ Fontos:
 A GitHub Actions lefordítja, és létrehozza a `v3.0.1` Release-t a `HearthstoneHungary.zip`-pel és a CHANGELOG bejegyzéssel.
 A felhasználóknál az alkalmazás 6 órán belül letölti.
 
-## Code signing policy
+## Adatvédelem
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-Részletek (mi kerül aláírásra, ki hagyja jóvá, adatvédelem): [CODE_SIGNING.md](CODE_SIGNING.md).
+- **hearthstonehungary.hu:** az alkalmazás csak azután küld adatot, hogy összekötötted a Hearthstone Hungary profiloddal. Ekkor
+  feltölti a gyűjteményedet, a lejátszott meccseket (mód, kasztok, eredmény, pakli kód), és ha rákattintasz, a kiválasztott paklit.
+  Mindegyik kikapcsolható az alkalmazásban, az eszköz pedig bármikor leválasztható az alkalmazásban vagy a weboldalon.
+  A hírértesítés ugyanennek az oldalnak a nyilvános cikklistáját olvassa.
+- **GitHub:** az automatikus frissítés ennek a repónak a legújabb kiadását keresi (kikapcsolható).
+- A Hearthstone memóriáját és naplófájljait csak a saját gépeden olvassa, máshová nem küldi el őket.
 
 ## Licenc
 

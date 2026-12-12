@@ -1,3 +1,9 @@
+v4.1.0.0 - 2026/12/12
+- ÚJDONSÁG: Megújult a Statisztika fül. Felül szűrhetsz játékmódra és időszakra (ma, utolsó 7 nap, ez a hónap, előző hónap), alatta négy csempe mutatja a meccsek, győzelmek és vereségek számát, kiemelve a nyerési arányt (50% fölött zöld, alatta piros), egy arány sávval.
+- Három táblázat között válthatsz: Paklik (paklinként a mérleg és a nyerési arány), Ellenfelek (kasztonként, a kaszt színével jelölve) és Meccsek (a legutóbbi 100 meccs: eredmény, a két kaszt, pakli, mód, a meccs hossza). A győzelmek zölddel, a vereségek pirossal látszanak.
+- Új adatok: nyerési arány kezdőként és érmével, az átlagos meccshossz és a jelenlegi győzelmi vagy vereség sorozat.
+- A görgetősávok sötét megjelenésben is sötétek (a paklik legördülő listájában is).
+- A kiadások nincsenek digitálisan aláírva: a SignPath Foundation ilyen kis letöltésszámú programot nem vállal, ezért a kódaláírás előkészítése kikerült. A telepítéskor megjelenő Windows figyelmeztetésnél továbbra is: További információ → Futtatás mindenképp.
 v4.0.1.0 - 2026/11/25
 - Érthetőbb beállítás: „Statisztikák mentése és aréna paklik feltöltése”, csillaggal jelölve, hogy a megjelenítést a weboldalon, a profilodban állíthatod.
 v4.0.0.0 - 2026/11/24

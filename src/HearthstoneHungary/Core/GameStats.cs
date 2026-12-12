@@ -300,7 +300,7 @@ namespace HearthstoneHungary.Core
             if (timed.Count > 0)
                 summary.Chips.Add(new StatChip
                 {
-                    Label = "Meccshossz",
+                    Label = "Meccs hossza",
                     Value = DurationText((int)Math.Round(timed.Average(g => g.Duration))),
                     Kind = "none",
                     Tip = "Egy meccs átlagos hossza (perc:másodperc)",
@@ -430,7 +430,7 @@ namespace HearthstoneHungary.Core
             if (timed.Count > 0)
                 summary.Chips.Add(new StatChip
                 {
-                    Label = "Meccshossz",
+                    Label = "Meccs hossza",
                     Value = DurationText((int)Math.Round(timed.Average(g => g.Duration))),
                     Kind = "none",
                     Tip = "Egy meccs átlagos hossza (perc:másodperc)",
@@ -758,7 +758,8 @@ namespace HearthstoneHungary.Core
 
         private static Brush PlaceBrush(int place) => PlaceBrushes[Math.Min(PlaceBrushes.Length, Math.Max(1, place)) - 1];
 
-        private static string AverageText(double value) => value.ToString("0.0", Hungarian);
+        /// <summary>Átlagos helyezés egy tizedesre; kerek számnál tizedes nélkül ("2", nem "2,0").</summary>
+        private static string AverageText(double value) => value.ToString("0.#", Hungarian);
 
         private static string NumberText(int value) => value.ToString("#,0", Hungarian);
 
